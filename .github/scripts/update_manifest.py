@@ -22,7 +22,9 @@ def compute_md5(file_path: str) -> str:
     return hash_md5.hexdigest()
 
 
-def update_meta_file(meta_path: str, version: str, changelog: str, now_iso: str) -> None:
+def update_meta_file(
+    meta_path: str, version: str, changelog: str, now_iso: str
+) -> None:
     if not os.path.exists(meta_path):
         print(f"Error: {meta_path} not found", file=sys.stderr)
         sys.exit(1)
@@ -43,14 +45,30 @@ def update_meta_file(meta_path: str, version: str, changelog: str, now_iso: str)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Update Jellyfin manifest.json and meta.json")
-    parser.add_argument("--manifest-path", default="manifest.json", help="Path to manifest.json")
+    parser = argparse.ArgumentParser(
+        description="Update Jellyfin manifest.json and meta.json"
+    )
+    parser.add_argument(
+        "--manifest-path", default="manifest.json", help="Path to manifest.json"
+    )
     parser.add_argument("--zip-path", default="", help="Path to compiled animekai.zip")
-    parser.add_argument("--version", required=True, help="4-part assembly version (e.g. 0.1.0.0)")
-    parser.add_argument("--tag", default="", help="Release git tag (defaults to v<version>)")
-    parser.add_argument("--changelog-file", help="Path to markdown/text changelog summary")
-    parser.add_argument("--repo", default="FaserF/animekai-jellyfin", help="GitHub repo (owner/repo)")
-    parser.add_argument("--update-meta", default="", help="Optional path to meta.json to update version/timestamp/changelog only")
+    parser.add_argument(
+        "--version", required=True, help="4-part assembly version (e.g. 0.1.0.0)"
+    )
+    parser.add_argument(
+        "--tag", default="", help="Release git tag (defaults to v<version>)"
+    )
+    parser.add_argument(
+        "--changelog-file", help="Path to markdown/text changelog summary"
+    )
+    parser.add_argument(
+        "--repo", default="FaserF/animekai-jellyfin", help="GitHub repo (owner/repo)"
+    )
+    parser.add_argument(
+        "--update-meta",
+        default="",
+        help="Optional path to meta.json to update version/timestamp/changelog only",
+    )
     args = parser.parse_args()
 
     changelog = ""
@@ -85,17 +103,22 @@ def main():
     for plugin in manifest:
         if plugin.get("guid", "").lower() == PLUGIN_GUID:
             existing_versions = plugin.get("versions", [])
-            updated_versions = [v for v in existing_versions if v.get("version") != args.version]
+            updated_versions = [
+                v for v in existing_versions if v.get("version") != args.version
+            ]
 
             for abi in target_abis:
-                updated_versions.insert(0, {
-                    "version": args.version,
-                    "changelog": changelog,
-                    "targetAbi": abi,
-                    "sourceUrl": source_url,
-                    "checksum": checksum,
-                    "timestamp": now_iso,
-                })
+                updated_versions.insert(
+                    0,
+                    {
+                        "version": args.version,
+                        "changelog": changelog,
+                        "targetAbi": abi,
+                        "sourceUrl": source_url,
+                        "checksum": checksum,
+                        "timestamp": now_iso,
+                    },
+                )
 
             plugin["versions"] = updated_versions
 
@@ -103,7 +126,9 @@ def main():
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
-    print(f"Successfully updated {args.manifest_path} for version {args.version} (tag={tag})")
+    print(
+        f"Successfully updated {args.manifest_path} for version {args.version} (tag={tag})"
+    )
 
 
 if __name__ == "__main__":

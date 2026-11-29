@@ -253,9 +253,18 @@ public class RezeroApiClient : IRezeroApiClient
 
         if (!resolutionDict.TryGetValue(preferredQuality, out var relativePath) &&
             !resolutionDict.TryGetValue("1080p", out relativePath) &&
-            !resolutionDict.TryGetValue("720p", out relativePath))
+            !resolutionDict.TryGetValue("720p", out relativePath) &&
+            !resolutionDict.TryGetValue("auto", out relativePath) &&
+            !resolutionDict.TryGetValue("480p", out relativePath))
         {
-            resolutionDict.TryGetValue("480p", out relativePath);
+            foreach (var val in resolutionDict.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    relativePath = val;
+                    break;
+                }
+            }
         }
 
         return string.IsNullOrWhiteSpace(relativePath) ? null : relativePath;

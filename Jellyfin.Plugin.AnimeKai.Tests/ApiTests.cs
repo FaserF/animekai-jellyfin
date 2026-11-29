@@ -225,4 +225,51 @@ public class ApiTests
         var act = async () => await client.GetArcEpisodesAsync("arc01", cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [Fact]
+    public void EpisodeDataResponse_Deserialization_ShouldSupportFlatV2StringSources()
+    {
+        const string json = """
+        {
+          "episodes": [
+            {
+              "number": 1,
+              "title": "The End of the Beginning",
+              "sources": {
+                "v2": "ARC%2001/EP%201/v2/master.m3u8"
+              }
+            },
+            {
+              "number": 2,
+              "title": "Mixed",
+              "sources": {
+                "jp": {
+                  "cc": {
+                    "1080p": "ARC%2001/EP%202/1080p/index.m3u8"
+                  }
+                },
+                "v2": "ARC%2001/EP%202/v2/master.m3u8"
+              }
+            }
+          ]
+        }
+        """;
+
+        var parsed = JsonSerializer.Deserialize<EpisodeDataResponse>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        });
+
+        parsed.Should().NotBeNull();
+        parsed!.Episodes.Should().HaveCount(2);
+
+        var client = new RezeroApiClient(new System.Net.Http.HttpClient(), NullLogger<RezeroApiClient>.Instance);
+        var arc = new ArcDto { Id = "arc01", Number = 1 };
+
+        var url1 = client.ResolveStreamUrl(parsed.Episodes[0], arc, "jp", "cc", "1080p", "hls");
+        url1.Should().Be("https://media.rezeroperfect.run/HLS/ARC%2001/EP%201/v2/master.m3u8");
+
+        var url2 = client.ResolveStreamUrl(parsed.Episodes[1], arc, "jp", "cc", "1080p", "hls");
+        url2.Should().Be("https://media.rezeroperfect.run/HLS/ARC%2001/EP%202/auto/index.m3u8");
+    }
 }

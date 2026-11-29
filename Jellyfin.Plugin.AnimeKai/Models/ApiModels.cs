@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.AnimeKai.Models;
@@ -63,6 +65,7 @@ public class EpisodeDto
     public string? Title { get; set; }
 
     [JsonPropertyName("sources")]
+    [JsonConverter(typeof(EpisodeSourcesConverter))]
     public Dictionary<string, Dictionary<string, Dictionary<string, string>>> Sources { get; set; } = new();
 
     [JsonPropertyName("segments")]
@@ -178,3 +181,104 @@ public sealed record EpisodeDownloadResult(
     DownloadOutcome Outcome,
     long BytesDownloaded,
     string? ErrorMessage = null);
+
+/// <summary>
+/// Deserializes episode <c>sources</c> supporting both nested language/caption/quality maps
+/// and flat string entries (e.g. <c>{ "v2": "ARC%2001/EP%201/v2/master.m3u8" }</c>).
+/// </summary>
+public sealed class EpisodeSourcesConverter : JsonConverter<Dictionary<string, Dictionary<string, Dictionary<string, string>>>>
+{
+    /// <inheritdoc />
+    public override Dictionary<string, Dictionary<string, Dictionary<string, string>>> Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        var result = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return result;
+        }
+
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return result;
+        }
+
+        using var doc = JsonDocument.ParseValue(ref reader);
+        foreach (var langProp in doc.RootElement.EnumerateObject())
+        {
+            if (langProp.Value.ValueKind == JsonValueKind.String)
+            {
+                var path = langProp.Value.GetString();
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    result[langProp.Name] = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["cc"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["auto"] = path,
+                            ["1080p"] = path
+                        }
+                    };
+                }
+            }
+            else if (langProp.Value.ValueKind == JsonValueKind.Object)
+            {
+                var captionMap = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var capProp in langProp.Value.EnumerateObject())
+                {
+                    if (capProp.Value.ValueKind == JsonValueKind.String)
+                    {
+                        var path = capProp.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(path))
+                        {
+                            captionMap[capProp.Name] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                            {
+                                ["auto"] = path,
+                                ["1080p"] = path
+                            };
+                        }
+                    }
+                    else if (capProp.Value.ValueKind == JsonValueKind.Object)
+                    {
+                        var resMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var resProp in capProp.Value.EnumerateObject())
+                        {
+                            if (resProp.Value.ValueKind == JsonValueKind.String)
+                            {
+                                var path = resProp.Value.GetString();
+                                if (!string.IsNullOrWhiteSpace(path))
+                                {
+                                    resMap[resProp.Name] = path;
+                                }
+                            }
+                        }
+
+                        if (resMap.Count > 0)
+                        {
+                            captionMap[capProp.Name] = resMap;
+                        }
+                    }
+                }
+
+                if (captionMap.Count > 0)
+                {
+                    result[langProp.Name] = captionMap;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public override void Write(
+        Utf8JsonWriter writer,
+        Dictionary<string, Dictionary<string, Dictionary<string, string>>> value,
+        JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, options);
+    }
+}

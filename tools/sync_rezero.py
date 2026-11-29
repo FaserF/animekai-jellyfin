@@ -26,7 +26,9 @@ HLS_BASE = "https://media.rezeroperfect.run/HLS"
 
 
 def fetch_json(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Rezero-Jellyfin-Sync/1.0)"})
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (Rezero-Jellyfin-Sync/1.0)"}
+    )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -35,8 +37,14 @@ def sanitize_filename(name: str) -> str:
     return re.sub(r'[\\/*?:"<>|]', "_", name).strip()
 
 
-def resolve_stream_url(episode: dict, arc: dict, language: str = "jp", captions: str = "cc",
-                       quality: str = "1080p", format_type: str = "direct_mp4") -> str:
+def resolve_stream_url(
+    episode: dict,
+    arc: dict,
+    language: str = "jp",
+    captions: str = "cc",
+    quality: str = "1080p",
+    format_type: str = "direct_mp4",
+) -> str:
     sources = episode.get("sources", {})
     lang_dict = sources.get(language, {})
     cap_dict = lang_dict.get(captions, {})
@@ -55,9 +63,18 @@ def resolve_stream_url(episode: dict, arc: dict, language: str = "jp", captions:
     return f"{HLS_BASE}/{rel_path}" if not rel_path.startswith("http") else rel_path
 
 
-def build_nfo(arc: dict, episode: dict, global_index: int, season_num: int, ep_title: str, suffix: str) -> str:
+def build_nfo(
+    arc: dict,
+    episode: dict,
+    global_index: int,
+    season_num: int,
+    ep_title: str,
+    suffix: str,
+) -> str:
     root = ET.Element("episodedetails")
-    ET.SubElement(root, "title").text = f"[The Perfect Run] Arc {arc['number']:02d}: {arc['title']} - Episode {episode['number']}{suffix}"
+    ET.SubElement(
+        root, "title"
+    ).text = f"[The Perfect Run] Arc {arc['number']:02d}: {arc['title']} - Episode {episode['number']}{suffix}"
     ET.SubElement(root, "showtitle").text = "Re: ZERO, Starting Life in Another World"
     ET.SubElement(root, "season").text = str(season_num)
     ET.SubElement(root, "episode").text = str(global_index)
@@ -80,14 +97,38 @@ def build_nfo(arc: dict, episode: dict, global_index: int, season_num: int, ep_t
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Synchronize Re:Zero Perfect Run episodes")
-    parser.add_argument("--out-dir", default="", help="Local directory to write files to")
-    parser.add_argument("--rclone-target", default="", help="rclone remote path (e.g. cloud_pool_crypt:tv/Re - ZERO.../Season 00)")
-    parser.add_argument("--language", default="jp", choices=["jp", "en", "both"], help="Audio language")
-    parser.add_argument("--captions", default="cc", choices=["cc", "off", "both"], help="Subtitles mode")
-    parser.add_argument("--quality", default="1080p", choices=["1080p", "720p", "480p"], help="Resolution")
-    parser.add_argument("--format", default="direct_mp4", choices=["direct_mp4", "hls_m3u8"], help="Stream type")
-    parser.add_argument("--season", type=int, default=0, help="Season number (0 = Specials)")
+    parser = argparse.ArgumentParser(
+        description="Synchronize Re:Zero Perfect Run episodes"
+    )
+    parser.add_argument(
+        "--out-dir", default="", help="Local directory to write files to"
+    )
+    parser.add_argument(
+        "--rclone-target",
+        default="",
+        help="rclone remote path (e.g. cloud_pool_crypt:tv/Re - ZERO.../Season 00)",
+    )
+    parser.add_argument(
+        "--language", default="jp", choices=["jp", "en", "both"], help="Audio language"
+    )
+    parser.add_argument(
+        "--captions", default="cc", choices=["cc", "off", "both"], help="Subtitles mode"
+    )
+    parser.add_argument(
+        "--quality",
+        default="1080p",
+        choices=["1080p", "720p", "480p"],
+        help="Resolution",
+    )
+    parser.add_argument(
+        "--format",
+        default="direct_mp4",
+        choices=["direct_mp4", "hls_m3u8"],
+        help="Stream type",
+    )
+    parser.add_argument(
+        "--season", type=int, default=0, help="Season number (0 = Specials)"
+    )
     args = parser.parse_args()
 
     if not args.out_dir and not args.rclone_target:
@@ -125,25 +166,33 @@ def main():
                             tags.append(lang.upper())
                         if len(captions) > 1:
                             tags.append("Subtitles" if cap == "cc" else "Clean")
-                        suffix = f" [{ ' '.join(tags) }]"
+                        suffix = f" [{' '.join(tags)}]"
 
                     clean_title = sanitize_filename(ep_title)
                     base_name = f"Re ZERO Starting Life in Another World - S{args.season:02d}E{global_index:02d} - [Arc {arc['number']:02d}] {clean_title}{suffix}"
 
-                    stream_url = resolve_stream_url(ep, arc, lang, cap, args.quality, args.format)
+                    stream_url = resolve_stream_url(
+                        ep, arc, lang, cap, args.quality, args.format
+                    )
                     if not stream_url:
                         continue
 
-                    nfo_content = build_nfo(arc, ep, global_index, args.season, ep_title, suffix)
+                    nfo_content = build_nfo(
+                        arc, ep, global_index, args.season, ep_title, suffix
+                    )
 
                     strm_name = f"{base_name}.strm"
                     nfo_name = f"{base_name}.nfo"
 
                     if args.out_dir:
                         os.makedirs(args.out_dir, exist_ok=True)
-                        with open(os.path.join(args.out_dir, strm_name), "w", encoding="utf-8") as f:
+                        with open(
+                            os.path.join(args.out_dir, strm_name), "w", encoding="utf-8"
+                        ) as f:
                             f.write(stream_url + "\n")
-                        with open(os.path.join(args.out_dir, nfo_name), "w", encoding="utf-8") as f:
+                        with open(
+                            os.path.join(args.out_dir, nfo_name), "w", encoding="utf-8"
+                        ) as f:
                             f.write(nfo_content)
 
                     if args.rclone_target:
@@ -155,8 +204,11 @@ def main():
             global_index += 1
 
     if args.rclone_target and temp_files:
-        print(f"Uploading {len(temp_files)} files to {args.rclone_target} via rclone...")
+        print(
+            f"Uploading {len(temp_files)} files to {args.rclone_target} via rclone..."
+        )
         import tempfile
+
         with tempfile.TemporaryDirectory() as td:
             for fname, content in temp_files:
                 fpath = os.path.join(td, fname)
