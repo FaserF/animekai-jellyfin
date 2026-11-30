@@ -17,7 +17,9 @@ internal static class AnimeNfoBuilder
         IEnumerable<string>? genres = null,
         string? studio = null,
         string? posterUrl = null,
-        string? tvdbId = null)
+        string? tvdbId = null,
+        string? imdbId = null,
+        double? imdbRating = null)
     {
         var elements = new List<object>
         {
@@ -32,8 +34,25 @@ internal static class AnimeNfoBuilder
 
         if (!string.IsNullOrWhiteSpace(tvdbId))
         {
-            elements.Add(new XElement("uniqueid", new XAttribute("type", "tvdb"), new XAttribute("default", "true"), tvdbId));
+            elements.Add(new XElement("uniqueid", new XAttribute("type", "tvdb"), new XAttribute("default", !string.IsNullOrWhiteSpace(imdbId) ? "false" : "true"), tvdbId));
             elements.Add(new XElement("tvdbid", tvdbId));
+        }
+
+        if (!string.IsNullOrWhiteSpace(imdbId))
+        {
+            elements.Add(new XElement("uniqueid", new XAttribute("type", "imdb"), new XAttribute("default", "true"), imdbId));
+            elements.Add(new XElement("imdbid", imdbId));
+        }
+
+        if (imdbRating.HasValue && imdbRating.Value > 0)
+        {
+            elements.Add(new XElement("ratings",
+                new XElement("rating",
+                    new XAttribute("name", "imdb"),
+                    new XAttribute("max", "10"),
+                    new XAttribute("default", "true"),
+                    new XElement("value", imdbRating.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)),
+                    new XElement("votes", "0"))));
         }
 
         if (genres != null)

@@ -70,7 +70,9 @@ public class NarutoKaiStreamProvider : IAnimeStreamProvider
             new[] { "Animation", "Anime", "Action", "Adventure", "Martial Arts", "Fantasy" },
             "Naruto Kai Team",
             null,
-            tvdbId: "78857");
+            tvdbId: "78857",
+            imdbId: "tt0409591",
+            imdbRating: 8.3);
         await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
 
         // Download official artwork from TVDB (anchors correct poster and banner)

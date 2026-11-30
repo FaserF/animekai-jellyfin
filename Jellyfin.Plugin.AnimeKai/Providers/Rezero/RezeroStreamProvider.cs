@@ -87,10 +87,10 @@ public class RezeroStreamProvider : IAnimeStreamProvider
 
         // tvshow.nfo
         var tvshowNfo = Path.Combine(showDir, "tvshow.nfo");
+        var isStandalone = string.Equals(config.IntegrationMode, "StandaloneSeries", StringComparison.OrdinalIgnoreCase);
         if (!File.Exists(tvshowNfo))
         {
-            var isStandalone = string.Equals(config.IntegrationMode, "StandaloneSeries", StringComparison.OrdinalIgnoreCase);
-            var title = isStandalone ? config.StandaloneSeriesTitle : "Re: ZERO, Starting Life in Another World";
+            var title = isStandalone ? config.StandaloneSeriesTitle : "Re:Zero - Starting Life in Another World";
             var desc = isStandalone
                 ? "A seamless chronological recut of Re:Zero - Starting Life in Another World without commercial breaks, duplicate scenes, or pacing bloat."
                 : "Shortly after being summoned to a new world, Subaru Natsuki and his new female companion are brutally murdered. But then he awakes to find himself in the same alley, with the same thugs, the same girl, and the day begins to repeat.";
@@ -101,7 +101,9 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 new[] { "Animation", "Anime", "Fantasy", "Drama", "Psychological", "Thriller" },
                 "White Fox",
                 isStandalone ? "https://rezeroperfect.run/juicy_prototype/images/arc1.jpg" : null,
-                "305089");
+                "305089",
+                imdbId: "tt5311514",
+                imdbRating: 8.1);
             await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
         }
 
@@ -152,7 +154,7 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
                 var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
                     $"{arc.Title} - {epTitle} - [The Perfect Run] Arc {arc.Number:D2}",
-                    "Re: ZERO, Starting Life in Another World",
+                    isStandalone ? config.StandaloneSeriesTitle : "Re:Zero - Starting Life in Another World",
                     config.SeasonNumber,
                     globalIndex,
                     arc.Description,

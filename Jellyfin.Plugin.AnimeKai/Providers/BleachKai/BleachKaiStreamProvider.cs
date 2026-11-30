@@ -70,7 +70,9 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
             new[] { "Animation", "Anime", "Action", "Supernatural", "Swordplay" },
             "Bleach Kai Team",
             null,
-            tvdbId: "74796");
+            tvdbId: "74796",
+            imdbId: "tt0434665",
+            imdbRating: 8.1);
         await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
 
         // Download official artwork from TVDB
@@ -209,15 +211,15 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
             new(25, "Aizen Ascends", "586-610", "Aizen defeats the Captains and Visoreds; the Hogyoku begins fusing with him.", "bk_25"),
             new(26, "The Dangai Training", "611-630", "Isshin trains Ichigo in the precipice world Dangai to learn the Final Getsuga Tensho.", "bk_26"),
             new(27, "The Final Getsuga Tensho", "631-650", "Mugetsu: Ichigo unleashes Saigo no Getsuga Tensho to defeat Aizen.", "bk_27"),
-            new(28, "The Lost Agent", "651-670", "17 months later: Ichigo has lost his powers and meets Kugo Ginjo and Xcution.", "bk_28"),
-            new(29, "Fullbring Awakening", "671-690", "Ichigo awakens his Fullbring; Tsukishima's Book of the End alters memories.", "bk_29"),
-            new(30, "Rebirth of the Shinigami", "691-710", "Rukia and the Captains restore Ichigo's Shinigami powers; Ginjo is defeated.", "bk_30"),
+            new(28, "The Lost Agent", "424-480", "17 months later: Ichigo has lost his powers and meets Kugo Ginjo and Xcution.", "bk_28"),
+            new(29, "Fullbring Awakening", "481-516", "Ichigo awakens his Fullbring; Tsukishima's Book of the End alters memories.", "bk_29"),
+            new(30, "Rebirth of the Shinigami", "517-540", "Rukia and the Captains restore Ichigo's Shinigami powers; Ginjo is defeated.", "bk_30"),
             new(31, "The Blood Warfare Begins", "711-730", "The Wandenreich Quincy Empire under Yhwach invades Soul Society.", "bk_31"),
             new(32, "The Fall of Yamamoto", "731-750", "Head Captain Yamamoto unleashes Zanka no Tachi; Yhwach claims his life.", "bk_32"),
             new(33, "The Royal Guard", "751-770", "Squad Zero escorts Ichigo to the Soul King Palace; The Blade is Me.", "bk_33"),
             new(34, "The Second Invasion", "771-790", "The Sternritter attack again; Renji, Rukia, and Kenpachi unveil new Bankai.", "bk_34"),
             new(35, "The Soul King", "791-810", "Yhwach breaches the Soul King Palace and absorbs the Almighty.", "bk_35"),
-            new(36, "The Death and the Strawberry (Finale)", "811-686", "Aizen and Ichigo battle Yhwach; the silver arrow strikes and peace is restored.", "bk_36")
+            new(36, "The Death and the Strawberry (Finale)", "646-686", "Aizen and Ichigo battle Yhwach; the silver arrow strikes and peace is restored.", "bk_36")
         };
     }
 }

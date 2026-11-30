@@ -271,7 +271,7 @@ internal static class AnimeStorageLinker
                     return false;
                 }
             }
-            catch
+            catch (Exception)
             {
                 // In case of read collision, overwrite
             }
@@ -350,8 +350,10 @@ internal static class AnimeStorageLinker
         IEnumerable<string>? genres = null,
         string? studio = null,
         string? posterUrl = null,
-        string? tvdbId = null) =>
-        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId);
+        string? tvdbId = null,
+        string? imdbId = null,
+        double? imdbRating = null) =>
+        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId, imdbId, imdbRating);
 
     internal static string BuildEpisodeNfo(
         string title,
