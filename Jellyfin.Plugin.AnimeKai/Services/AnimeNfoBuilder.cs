@@ -19,7 +19,8 @@ internal static class AnimeNfoBuilder
         string? posterUrl = null,
         string? tvdbId = null,
         string? imdbId = null,
-        double? imdbRating = null)
+        double? imdbRating = null,
+        string? tmdbId = null)
     {
         var elements = new List<object>
         {
@@ -42,6 +43,12 @@ internal static class AnimeNfoBuilder
         {
             elements.Add(new XElement("uniqueid", new XAttribute("type", "imdb"), new XAttribute("default", "true"), imdbId));
             elements.Add(new XElement("imdbid", imdbId));
+        }
+
+        if (!string.IsNullOrWhiteSpace(tmdbId))
+        {
+            elements.Add(new XElement("uniqueid", new XAttribute("type", "tmdb"), new XAttribute("default", "false"), tmdbId));
+            elements.Add(new XElement("tmdbid", tmdbId));
         }
 
         if (imdbRating.HasValue && imdbRating.Value > 0)

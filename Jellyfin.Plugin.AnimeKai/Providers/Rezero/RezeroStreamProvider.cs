@@ -102,8 +102,9 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 "White Fox",
                 isStandalone ? "https://rezeroperfect.run/juicy_prototype/images/arc1.jpg" : null,
                 "305089",
-                imdbId: "tt5311514",
-                imdbRating: 8.1);
+                imdbId: "tt5607616",
+                imdbRating: 8.1,
+                tmdbId: "65942");
             await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
         }
 

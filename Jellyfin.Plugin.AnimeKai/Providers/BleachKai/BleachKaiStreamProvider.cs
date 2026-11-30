@@ -72,7 +72,8 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
             null,
             tvdbId: "74796",
             imdbId: "tt0434665",
-            imdbRating: 8.1);
+            imdbRating: 8.1,
+            tmdbId: "30984");
         await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
 
         // Download official artwork from TVDB

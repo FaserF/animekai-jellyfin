@@ -72,7 +72,8 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
     private static readonly Regex H3Regex = new(@"<h3[^>]*>(.*?)</h3>", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
     private static readonly Regex HtmlTagRegex = new(@"<[^>]+>", RegexOptions.Compiled);
     private static readonly Regex PixeldrainLinkRegex = new(@"<a[^>]*href=""(?:https?://)?pixeldrain\.net/(?:u|api/file)/([a-zA-Z0-9_-]+)""[^>]*>(.*?)</a>", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
-    private static readonly Regex NumberPrefixRegex = new(@"^(\d+)\s*:", RegexOptions.Compiled);
+    private static readonly Regex NumberPrefixRegex = new(@"^(\d+(?:\.\d+)?)\s*:", RegexOptions.Compiled);
+    private static readonly Regex SpecialPrefixRegex = new(@"^Special:\s*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly HttpClient _httpClient;
     private readonly ILibraryManager _libraryManager;
@@ -126,7 +127,8 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
             null,
             tvdbId: "81797",
             imdbId: "tt0388629",
-            imdbRating: 8.9);
+            imdbRating: 8.9,
+            tmdbId: "37854");
         await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, nfoContent, cancellationToken).ConfigureAwait(false);
 
         // Download official One Pace / One Piece artwork
@@ -136,6 +138,7 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
 
         var totalEpisodes = 0;
         var arcIndex = 1;
+        var specialEpIndex = 1;
 
         for (var a = 0; a < catalog.Count; a++)
         {
@@ -148,6 +151,11 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
             Directory.CreateDirectory(targetSeasonDir);
             var writeDir = targetSeasonDir;
 
+            var useSequentialSeasonNumbers = !arc.IsSpecial &&
+                (arc.Episodes.Any(e => e.Number <= 0) ||
+                 arc.Episodes.Select(e => e.Number).Distinct().Count() != arc.Episodes.Count);
+            var arcEpIndex = 1;
+
             foreach (var ep in arc.Episodes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -157,26 +165,31 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                     continue;
                 }
 
+                var epNumber = arc.IsSpecial
+                    ? specialEpIndex++
+                    : (useSequentialSeasonNumbers ? arcEpIndex++ : ep.Number);
+
+                var cleanEpTitle = Regex.Replace(ep.Title, @"^One\s*Pace\s*-\s*S\d+E\d+\s*-\s*(\[[^\]]+\]\s*)?", string.Empty, RegexOptions.IgnoreCase).Trim();
+                cleanEpTitle = Regex.Replace(cleanEpTitle, @"^\d+(?:\.\d+)?[\s:\u2007]+", string.Empty).Trim();
+                cleanEpTitle = SpecialPrefixRegex.Replace(cleanEpTitle, string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(cleanEpTitle) || string.Equals(cleanEpTitle, "Untitled", StringComparison.OrdinalIgnoreCase))
+                {
+                    cleanEpTitle = arc.Title;
+                }
+
                 var streamUrl = $"https://pixeldrain.net/api/file/{source.FileId}";
-                var fileNameBase = $"One Pace - S{seasonNumber:D2}E{ep.Number:D2} - [{Sanitize(arc.Title)}] {Sanitize(ep.Title)}";
+                var fileNameBase = $"One Pace - S{seasonNumber:D2}E{epNumber:D2} - [{Sanitize(arc.Title)}] {Sanitize(cleanEpTitle)}";
 
                 var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                 var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
 
                 await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
-                var cleanEpTitle = Regex.Replace(ep.Title, @"^One\s*Pace\s*-\s*S\d+E\d+\s*-\s*(\[[^\]]+\]\s*)?", string.Empty, RegexOptions.IgnoreCase).Trim();
-                cleanEpTitle = Regex.Replace(cleanEpTitle, @"^\d+[\s: ]+", string.Empty).Trim();
-                if (string.IsNullOrWhiteSpace(cleanEpTitle))
-                {
-                    cleanEpTitle = $"Episode {ep.Number}";
-                }
-
                 var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
                     $"{cleanEpTitle} - [{arc.Title}]",
                     "One Pace",
                     seasonNumber,
-                    ep.Number,
+                    epNumber,
                     ep.Description,
                     ep.ImageUrl,
                     source.Language == OnePaceLanguage.Dub ? "eng" : "jpn",

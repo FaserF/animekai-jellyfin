@@ -352,8 +352,9 @@ internal static class AnimeStorageLinker
         string? posterUrl = null,
         string? tvdbId = null,
         string? imdbId = null,
-        double? imdbRating = null) =>
-        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId, imdbId, imdbRating);
+        double? imdbRating = null,
+        string? tmdbId = null) =>
+        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId, imdbId, imdbRating, tmdbId);
 
     internal static string BuildEpisodeNfo(
         string title,
