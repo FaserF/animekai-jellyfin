@@ -271,5 +271,8 @@ public class ApiTests
 
         var url2 = client.ResolveStreamUrl(parsed.Episodes[1], arc, "jp", "cc", "1080p", "hls");
         url2.Should().Be("https://media.rezeroperfect.run/HLS/ARC%2001/EP%202/auto/index.m3u8");
+
+        var urlBoth = client.ResolveStreamUrl(parsed.Episodes[0], arc, "both", "both", "1080p", "direct_mp4");
+        urlBoth.Should().Be("https://media.rezeroperfect.run/HLS/ARC%2001/EP%201/v2/master.m3u8");
     }
 }

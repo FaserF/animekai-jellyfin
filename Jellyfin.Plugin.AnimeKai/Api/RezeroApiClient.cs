@@ -210,9 +210,14 @@ public class RezeroApiClient : IRezeroApiClient
         var lang = string.IsNullOrWhiteSpace(language) ? "both" : language.Trim().ToLowerInvariant();
         if (lang == "both")
         {
-            if (!episode.Sources.TryGetValue("jp", out captionDict))
+            if (!episode.Sources.TryGetValue("jp", out captionDict) &&
+                !episode.Sources.TryGetValue("en", out captionDict))
             {
-                episode.Sources.TryGetValue("en", out captionDict);
+                foreach (var kvp in episode.Sources)
+                {
+                    captionDict = kvp.Value;
+                    break;
+                }
             }
         }
         else if (!episode.Sources.TryGetValue(lang, out captionDict))
