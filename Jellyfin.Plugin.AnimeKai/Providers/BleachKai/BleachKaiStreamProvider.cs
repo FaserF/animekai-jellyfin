@@ -86,6 +86,11 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
         Directory.CreateDirectory(seasonDir);
         var writeDir = seasonDir;
 
+        var seasonNfo = Path.Combine(writeDir, "season.nfo");
+        var seasonNfoContent = AnimeStorageLinker.BuildSeasonNfo("Bleach Kai", 1, showPlot);
+        await AnimeStorageLinker.WriteIfChangedAsync(seasonNfo, seasonNfoContent, cancellationToken).ConfigureAwait(false);
+
+        var syncedBaseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
         for (var i = 0; i < volumes.Count; i++)
         {
@@ -98,14 +103,14 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
                 ? $"{config.BleachKaiBaseStreamUrl.TrimEnd('/')}/Bleach_Kai_Vol_{vol.VolumeNumber:D2}_{langTag}.mp4"
                 : $"{apiBase}/anime/bleachkai/stream/{vol.VolumeNumber}/master.m3u8";
 
-            var fileNameBase = $"Bleach Kai - S01E{vol.VolumeNumber:D2} - [Vol {vol.VolumeNumber:D2}] {Sanitize(vol.Title)}";
+            var fileNameBase = $"Bleach Kai - S01E{vol.VolumeNumber:D2} - {Sanitize(vol.Title)}";
+            syncedBaseNames.Add(fileNameBase);
+
             var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
             var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
 
-            await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
-
             var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                $"{vol.Title} - [Vol {vol.VolumeNumber:D2}]",
+                vol.Title,
                 "Bleach Kai",
                 1,
                 vol.VolumeNumber,
@@ -116,10 +121,13 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
                 mangaChapters: vol.Chapters);
 
             await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+            await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
             total++;
             progress?.Report((double)(i + 1) / volumes.Count * 100.0);
         }
+
+        AnimeStorageLinker.PruneStaleSeasonFiles(new Dictionary<string, HashSet<string>> { [writeDir] = syncedBaseNames }, _logger);
 
         _logger.LogInformation("Bleach Kai sync completed: {Count} volume episodes.", total);
         return new ProviderSyncResult(ProviderId, DisplayName, true, total, $"Synchronized {total} Bleach Kai volume episodes.");

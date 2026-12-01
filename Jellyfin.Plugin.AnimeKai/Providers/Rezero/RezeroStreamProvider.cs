@@ -108,6 +108,7 @@ public class RezeroStreamProvider : IAnimeStreamProvider
             await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
         }
 
+        var syncedBaseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
         var globalIndex = 1;
         var isDownload = string.Equals(config.SyncMode, "Download", StringComparison.OrdinalIgnoreCase);
@@ -124,6 +125,24 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 cancellationToken.ThrowIfCancellationRequested();
                 var epTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
                 var fileNameBase = $"Re ZERO Starting Life in Another World - S{config.SeasonNumber:D2}E{globalIndex:D2} - [Arc {arc.Number:D2}] {Sanitize(epTitle)}";
+                syncedBaseNames.Add(fileNameBase);
+
+                var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
+                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
+                    $"Arc {arc.Number:D2}: {arc.Title} - {epTitle}",
+                    isStandalone ? config.StandaloneSeriesTitle : "Re:Zero - Starting Life in Another World",
+                    config.SeasonNumber,
+                    globalIndex,
+                    arc.Description,
+                    !string.IsNullOrWhiteSpace(arc.WatchArtwork) ? arc.WatchArtwork : arc.Artwork,
+                    config.PreferredLanguage.Contains("en") ? "eng" : "jpn",
+                    !config.PreferredCaptions.Equals("clean", StringComparison.OrdinalIgnoreCase),
+                    ep.Segments?.Intro?.Start,
+                    ep.Segments?.Intro?.End,
+                    ep.Segments?.Outro?.Start,
+                    ep.Segments?.Outro?.End);
+
+                await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
 
                 if (isDownload)
                 {
@@ -152,29 +171,14 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                     await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
                 }
 
-                var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
-                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                    $"{arc.Title} - {epTitle} - [The Perfect Run] Arc {arc.Number:D2}",
-                    isStandalone ? config.StandaloneSeriesTitle : "Re:Zero - Starting Life in Another World",
-                    config.SeasonNumber,
-                    globalIndex,
-                    arc.Description,
-                    !string.IsNullOrWhiteSpace(arc.WatchArtwork) ? arc.WatchArtwork : arc.Artwork,
-                    config.PreferredLanguage.Contains("en") ? "eng" : "jpn",
-                    !config.PreferredCaptions.Equals("clean", StringComparison.OrdinalIgnoreCase),
-                    ep.Segments?.Intro?.Start,
-                    ep.Segments?.Intro?.End,
-                    ep.Segments?.Outro?.Start,
-                    ep.Segments?.Outro?.End);
-
-                await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
-
                 total++;
                 globalIndex++;
             }
 
             progress?.Report((double)(i + 1) / videosResponse.Arcs.Count * 100.0);
         }
+
+        AnimeStorageLinker.PruneStaleSeasonFiles(new Dictionary<string, HashSet<string>> { [writeDir] = syncedBaseNames }, _logger);
 
         await AnimeStorageLinker.SanitizeSpecialsPlacementAsync(_libraryManager, seasonDir, seasonDir, _logger, cancellationToken).ConfigureAwait(false);
 

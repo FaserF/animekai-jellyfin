@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
+using Jellyfin.Data.Enums;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.AnimeKai.Providers;
+
+/// <summary>
+/// Shared NFO reader for Anime Kai &amp; Fan-Edits local metadata providers and DB synchronization.
+/// Ensures Jellyfin honors generated .nfo metadata even when built-in NFO readers are disabled.
+/// </summary>
+internal static class AnimeKaiNfoReader
+{
+    internal static bool IsAnimeKaiPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        return path.Contains("/animekai/", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("\\animekai\\", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("One Pace", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("OnePace", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("Naruto Kai", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("NarutoKai", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("Bleach Kai", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("BleachKai", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("[The Perfect Run]", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string? ResolveNfoPath(string? itemPath, Type itemType)
+    {
+        if (string.IsNullOrWhiteSpace(itemPath) || !IsAnimeKaiPath(itemPath))
+        {
+            return null;
+        }
+
+        if (itemType == typeof(Series))
+        {
+            var nfo = Path.Combine(itemPath, "tvshow.nfo");
+            return File.Exists(nfo) ? nfo : null;
+        }
+
+        if (itemType == typeof(Season))
+        {
+            var nfo = Path.Combine(itemPath, "season.nfo");
+            return File.Exists(nfo) ? nfo : null;
+        }
+
+        if (itemType == typeof(Episode))
+        {
+            var nfo = Path.ChangeExtension(itemPath, ".nfo");
+            return !string.IsNullOrWhiteSpace(nfo) && File.Exists(nfo) ? nfo : null;
+        }
+
+        return null;
+    }
+
+    internal static bool ApplyNfoToItem(BaseItem item, string nfoPath)
+    {
+        var doc = XDocument.Load(nfoPath);
+        var root = doc.Root;
+        if (root == null)
+        {
+            return false;
+        }
+
+        var changed = false;
+
+        var title = root.Element("title")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(title) && !string.Equals(item.Name, title, StringComparison.Ordinal))
+        {
+            item.Name = title;
+            item.SortName = null;
+            changed = true;
+        }
+
+        var originalTitle = root.Element("originaltitle")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(originalTitle) && !string.Equals(item.OriginalTitle, originalTitle, StringComparison.Ordinal))
+        {
+            item.OriginalTitle = originalTitle;
+            changed = true;
+        }
+
+        var plot = root.Element("plot")?.Value?.Trim();
+        if (!string.IsNullOrEmpty(plot) && !string.Equals(item.Overview, plot, StringComparison.Ordinal))
+        {
+            item.Overview = plot;
+            changed = true;
+        }
+
+        if (item is Series series)
+        {
+            changed |= ApplySeriesFields(series, root);
+        }
+        else if (item is Season season)
+        {
+            if (int.TryParse(root.Element("seasonnumber")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sNum) &&
+                season.IndexNumber != sNum)
+            {
+                season.IndexNumber = sNum;
+                changed = true;
+            }
+        }
+        else if (item is Episode ep)
+        {
+            if (int.TryParse(root.Element("season")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var epSeason) &&
+                ep.ParentIndexNumber != epSeason)
+            {
+                ep.ParentIndexNumber = epSeason;
+                changed = true;
+            }
+
+            if (int.TryParse(root.Element("episode")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var epNum) &&
+                ep.IndexNumber != epNum)
+            {
+                ep.IndexNumber = epNum;
+                changed = true;
+            }
+
+            if (ep.AirsBeforeSeasonNumber.HasValue || ep.AirsAfterSeasonNumber.HasValue || ep.AirsBeforeEpisodeNumber.HasValue)
+            {
+                ep.AirsBeforeSeasonNumber = null;
+                ep.AirsAfterSeasonNumber = null;
+                ep.AirsBeforeEpisodeNumber = null;
+                changed = true;
+            }
+
+            if (ep.ProviderIds != null && ep.ProviderIds.Count > 0)
+            {
+                ep.ProviderIds.Clear();
+                changed = true;
+            }
+        }
+
+        var lockText = root.Element("lockdata")?.Value?.Trim();
+        var shouldLock = string.Equals(lockText, "true", StringComparison.OrdinalIgnoreCase);
+        if (shouldLock && !item.IsLocked)
+        {
+            item.IsLocked = true;
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private static bool ApplySeriesFields(Series series, XElement root)
+    {
+        var changed = false;
+
+        var ratingText = root.Element("ratings")?.Element("rating")?.Element("value")?.Value?.Trim();
+        if (float.TryParse(ratingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var rating) &&
+            rating > 0 &&
+            (!series.CommunityRating.HasValue || Math.Abs(series.CommunityRating.Value - rating) > 0.01f))
+        {
+            series.CommunityRating = rating;
+            changed = true;
+        }
+
+        series.ProviderIds ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        changed |= SyncProviderId(series.ProviderIds, "Tvdb", root.Element("tvdbid")?.Value?.Trim());
+        changed |= SyncProviderId(series.ProviderIds, "Imdb", root.Element("imdbid")?.Value?.Trim());
+        changed |= SyncProviderId(series.ProviderIds, "Tmdb", root.Element("tmdbid")?.Value?.Trim());
+
+        var genres = root.Elements("genre").Select(e => e.Value.Trim()).Where(v => !string.IsNullOrEmpty(v)).ToArray();
+        if (genres.Length > 0 && (series.Genres == null || !series.Genres.SequenceEqual(genres, StringComparer.Ordinal)))
+        {
+            series.Genres = genres;
+            changed = true;
+        }
+
+        var studio = root.Element("studio")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(studio) && (series.Studios == null || !series.Studios.Contains(studio, StringComparer.Ordinal)))
+        {
+            series.Studios = new[] { studio };
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private static bool SyncProviderId(Dictionary<string, string> dict, string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        if (dict.TryGetValue(key, out var existing) && string.Equals(existing, value, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        dict[key] = value;
+        return true;
+    }
+
+    internal static async Task SyncNfoMetadataToLibraryAsync(
+        ILibraryManager libraryManager,
+        string storageRoot,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var items = libraryManager.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode },
+                Recursive = true
+            });
+
+            if (items == null || items.Count == 0)
+            {
+                return;
+            }
+
+            var updated = 0;
+            foreach (var item in items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(item.Path))
+                {
+                    continue;
+                }
+
+                var isUnderStorage = item.Path.StartsWith(storageRoot, StringComparison.OrdinalIgnoreCase);
+                if (!isUnderStorage && !IsAnimeKaiPath(item.Path))
+                {
+                    continue;
+                }
+
+                // Do not overwrite the main parent TV Series when integrated into /data/tv
+                if (item is Series && !isUnderStorage)
+                {
+                    continue;
+                }
+
+                var nfoPath = ResolveNfoPath(item.Path, item.GetType());
+                if (string.IsNullOrWhiteSpace(nfoPath))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (ApplyNfoToItem(item, nfoPath))
+                    {
+                        await libraryManager.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+                        updated++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Could not sync NFO metadata for item {Path}", item.Path);
+                }
+            }
+
+            if (updated > 0)
+            {
+                logger.LogInformation("Synchronized NFO metadata directly to {Count} Jellyfin library items.", updated);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not synchronize NFO metadata to Jellyfin library database.");
+        }
+    }
+}
+
+/// <summary>
+/// Base local metadata provider reading AnimeKai NFO files directly.
+/// </summary>
+public abstract class AbstractAnimeKaiLocalProvider<TItem> : ILocalMetadataProvider<TItem>, IHasItemChangeMonitor, IHasOrder
+    where TItem : BaseItem, new()
+{
+    private readonly ILogger _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AbstractAnimeKaiLocalProvider{TItem}"/> class.
+    /// </summary>
+    protected AbstractAnimeKaiLocalProvider(ILogger logger)
+    {
+        _logger = logger;
+    }
+
+    /// <inheritdoc />
+    public string Name => "Anime Kai & Fan-Edits (Local NFO)";
+
+    /// <inheritdoc />
+    public int Order => 0;
+
+    /// <inheritdoc />
+    public bool HasChanged(BaseItem item, IDirectoryService directoryService)
+    {
+        var nfoPath = AnimeKaiNfoReader.ResolveNfoPath(item.Path, typeof(TItem));
+        return nfoPath != null && File.GetLastWriteTimeUtc(nfoPath) > item.DateLastSaved;
+    }
+
+    /// <inheritdoc />
+    public Task<MetadataResult<TItem>> GetMetadata(ItemInfo info, IDirectoryService directoryService, CancellationToken cancellationToken)
+    {
+        var result = new MetadataResult<TItem>();
+        var nfoPath = AnimeKaiNfoReader.ResolveNfoPath(info.Path, typeof(TItem));
+        if (string.IsNullOrWhiteSpace(nfoPath))
+        {
+            return Task.FromResult(result);
+        }
+
+        try
+        {
+            var item = new TItem();
+            if (AnimeKaiNfoReader.ApplyNfoToItem(item, nfoPath))
+            {
+                result.Item = item;
+                result.HasMetadata = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "AnimeKai LocalNFO: Failed to parse NFO at {Path}", nfoPath);
+        }
+
+        return Task.FromResult(result);
+    }
+}
+
+/// <summary>
+/// Local metadata provider for AnimeKai Series (tvshow.nfo).
+/// </summary>
+public sealed class AnimeKaiLocalSeriesProvider : AbstractAnimeKaiLocalProvider<Series>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AnimeKaiLocalSeriesProvider"/> class.
+    /// </summary>
+    public AnimeKaiLocalSeriesProvider(ILogger<AnimeKaiLocalSeriesProvider> logger) : base(logger) { }
+}
+
+/// <summary>
+/// Local metadata provider for AnimeKai Seasons (season.nfo).
+/// </summary>
+public sealed class AnimeKaiLocalSeasonProvider : AbstractAnimeKaiLocalProvider<Season>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AnimeKaiLocalSeasonProvider"/> class.
+    /// </summary>
+    public AnimeKaiLocalSeasonProvider(ILogger<AnimeKaiLocalSeasonProvider> logger) : base(logger) { }
+}
+
+/// <summary>
+/// Local metadata provider for AnimeKai Episodes (episode.nfo).
+/// </summary>
+public sealed class AnimeKaiLocalEpisodeProvider : AbstractAnimeKaiLocalProvider<Episode>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AnimeKaiLocalEpisodeProvider"/> class.
+    /// </summary>
+    public AnimeKaiLocalEpisodeProvider(ILogger<AnimeKaiLocalEpisodeProvider> logger) : base(logger) { }
+}

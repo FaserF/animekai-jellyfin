@@ -470,6 +470,44 @@ internal static class AnimeStorageLinker
         }
     }
 
+    internal static void PruneStaleSeasonFiles(
+        Dictionary<string, HashSet<string>> syncedBaseNamesByDir,
+        ILogger logger)
+    {
+        foreach (var (dir, validBases) in syncedBaseNamesByDir)
+        {
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.GetFiles(dir))
+            {
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".nfo", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var name = Path.GetFileNameWithoutExtension(file);
+                if (name.Equals("season", StringComparison.OrdinalIgnoreCase) || validBases.Contains(name))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Could not remove stale generated file {Path}", file);
+                }
+            }
+        }
+    }
+
     private static bool IsGeneratedPointerOrNfo(string path)
     {
         var ext = Path.GetExtension(path);

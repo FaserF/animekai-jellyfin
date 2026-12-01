@@ -72,8 +72,14 @@ public class ProviderTests
             result.EpisodesSynced.Should().Be(72);
 
             File.Exists(Path.Combine(showDir, "tvshow.nfo")).Should().BeTrue();
+            File.Exists(Path.Combine(showDir, "Season 01", "season.nfo")).Should().BeTrue();
             var strmFiles = Directory.GetFiles(showDir, "*.strm", SearchOption.AllDirectories);
             strmFiles.Should().HaveCount(72);
+            strmFiles.Should().NotContain(f => f.Contains("[Vol ", StringComparison.OrdinalIgnoreCase));
+
+            var ep1Nfo = await File.ReadAllTextAsync(Path.ChangeExtension(strmFiles.OrderBy(f => f).First(), ".nfo")!, ct);
+            ep1Nfo.Should().Contain("<title>Uzumaki Naruto</title>");
+            ep1Nfo.Should().NotContain("[Vol ");
 
             var sampleStrm = await File.ReadAllTextAsync(strmFiles[0], ct);
             sampleStrm.Should().StartWith("http://consumet-proxy:3000/anime/narutokai/stream/");

@@ -152,6 +152,12 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
             Directory.CreateDirectory(targetSeasonDir);
             var writeDir = targetSeasonDir;
 
+            var seasonNfo = Path.Combine(writeDir, "season.nfo");
+            var seasonTitle = arc.IsSpecial ? "Specials" : arc.Title;
+            var seasonPlot = arc.IsSpecial ? "One Pace Specials and Bonus Releases." : arc.Description;
+            var seasonNfoContent = AnimeStorageLinker.BuildSeasonNfo(seasonTitle, seasonNumber, seasonPlot);
+            await AnimeStorageLinker.WriteIfChangedAsync(seasonNfo, seasonNfoContent, cancellationToken).ConfigureAwait(false);
+
             var useSequentialSeasonNumbers = !arc.IsSpecial &&
                 (arc.Episodes.Any(e => e.Number <= 0) ||
                  arc.Episodes.Select(e => e.Number).Distinct().Count() != arc.Episodes.Count);
@@ -171,7 +177,7 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                     : (useSequentialSeasonNumbers ? arcEpIndex++ : ep.Number);
 
                 var cleanEpTitle = Regex.Replace(ep.Title, @"^One\s*Pace\s*-\s*S\d+E\d+\s*-\s*(\[[^\]]+\]\s*)?", string.Empty, RegexOptions.IgnoreCase).Trim();
-                cleanEpTitle = Regex.Replace(cleanEpTitle, @"^\d+(?:\.\d+)?[\s:\u2007]+", string.Empty).Trim();
+                cleanEpTitle = Regex.Replace(cleanEpTitle, @"^\d+(?:\.\d+)?\s*:[\s\u2007]*", string.Empty).Trim();
                 cleanEpTitle = SpecialPrefixRegex.Replace(cleanEpTitle, string.Empty).Trim();
                 if (string.IsNullOrWhiteSpace(cleanEpTitle) || string.Equals(cleanEpTitle, "Untitled", StringComparison.OrdinalIgnoreCase))
                 {
@@ -179,7 +185,7 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                 }
 
                 var streamUrl = $"https://pixeldrain.net/api/file/{source.FileId}";
-                var fileNameBase = $"One Pace - S{seasonNumber:D2}E{epNumber:D2} - [{Sanitize(arc.Title)}] {Sanitize(cleanEpTitle)}";
+                var fileNameBase = $"One Pace - S{seasonNumber:D2}E{epNumber:D2} - {Sanitize(cleanEpTitle)}";
 
                 if (!syncedBaseNamesByDir.TryGetValue(writeDir, out var dirSet))
                 {
@@ -191,10 +197,8 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                 var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                 var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
 
-                await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
-
                 var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                    $"{cleanEpTitle} - [{arc.Title}]",
+                    cleanEpTitle,
                     "One Pace",
                     seasonNumber,
                     epNumber,
@@ -205,6 +209,7 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                     mangaChapters: ep.MangaChapters);
 
                 await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
                 totalEpisodes++;
             }
@@ -212,42 +217,10 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
             progress?.Report((double)(a + 1) / catalog.Count * 100.0);
         }
 
-        PruneStaleSeasonFiles(syncedBaseNamesByDir);
+        AnimeStorageLinker.PruneStaleSeasonFiles(syncedBaseNamesByDir, _logger);
 
         _logger.LogInformation("One Pace sync completed: {Count} episodes across {Arcs} arcs.", totalEpisodes, catalog.Count);
         return new ProviderSyncResult(ProviderId, DisplayName, true, totalEpisodes, $"Synchronized {totalEpisodes} One Pace episodes across {catalog.Count} arcs.");
-    }
-
-    private void PruneStaleSeasonFiles(Dictionary<string, HashSet<string>> syncedBaseNamesByDir)
-    {
-        foreach (var (dir, validBases) in syncedBaseNamesByDir)
-        {
-            if (!Directory.Exists(dir)) continue;
-            foreach (var file in Directory.GetFiles(dir))
-            {
-                var ext = Path.GetExtension(file);
-                if (!ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".nfo", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var name = Path.GetFileNameWithoutExtension(file);
-                if (name.Equals("season", StringComparison.OrdinalIgnoreCase) || validBases.Contains(name))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Could not remove stale One Pace file {Path}", file);
-                }
-            }
-        }
     }
 
     /// <inheritdoc />

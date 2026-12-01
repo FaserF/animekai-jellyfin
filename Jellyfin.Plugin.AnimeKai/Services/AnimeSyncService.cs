@@ -109,6 +109,8 @@ public class AnimeSyncService : IAnimeSyncService
             Plugin.Instance.SaveConfiguration();
         }
 
+        await AnimeKaiNfoReader.SyncNfoMetadataToLibraryAsync(_libraryManager, storageRoot, _logger, cancellationToken).ConfigureAwait(false);
+
         if (totalEpisodes > 0)
         {
             _logger.LogInformation("Triggering Jellyfin media library scan for synced anime...");
