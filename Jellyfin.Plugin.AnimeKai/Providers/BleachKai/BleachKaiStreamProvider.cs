@@ -163,10 +163,10 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
                     Name = isHls ? "Adaptive HLS (Consumet Gateway)" : "Direct Stream (Archive / Cloud Mirror)",
                     Path = strmUrl,
                     Protocol = MediaProtocol.Http,
-                    Container = isHls ? "m3u8" : "mp4",
+                    Container = isHls ? "hls" : "mp4",
                     Bitrate = 8000000,
                     IsRemote = true,
-                    SupportsDirectPlay = true,
+                    SupportsDirectPlay = !isHls && !strmUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase),
                     SupportsDirectStream = true,
                     SupportsTranscoding = true,
                     SupportsProbing = true
