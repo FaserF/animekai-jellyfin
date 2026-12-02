@@ -233,6 +233,30 @@ public class RezeroStreamProvider : IAnimeStreamProvider
             return Array.Empty<MediaSourceInfo>();
         }
 
+        if (!string.IsNullOrWhiteSpace(strmContent) &&
+            strmContent.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
+            strmContent.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+        {
+            return new[]
+            {
+                new MediaSourceInfo
+                {
+                    Id = item.Id.ToString("N"),
+                    Name = "Adaptive HLS (Multi-Audio & Subtitles)",
+                    Path = strmContent,
+                    Protocol = MediaProtocol.Http,
+                    Container = "m3u8",
+                    Bitrate = 8000000,
+                    IsRemote = true,
+                    SupportsDirectPlay = true,
+                    SupportsDirectStream = true,
+                    SupportsTranscoding = true,
+                    SupportsProbing = true,
+                    RunTimeTicks = item.RunTimeTicks
+                }
+            };
+        }
+
         var (arcPart, epPart, basePrefix) = ResolveStreamParts(path, strmContent);
         if (string.IsNullOrWhiteSpace(arcPart) || string.IsNullOrWhiteSpace(epPart) || string.IsNullOrWhiteSpace(basePrefix))
         {
