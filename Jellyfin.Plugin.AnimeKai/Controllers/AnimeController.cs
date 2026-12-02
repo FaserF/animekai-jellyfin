@@ -217,125 +217,175 @@ public class AnimeController : ControllerBase
         return Ok(record);
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> RezeroRemuxLocks = new();
+    private const string RezeroCacheDir = "/tmp/animekai-rezero-cache";
+    private const int MaxCachedRezeroFiles = 4;
+
     /// <summary>
-    /// Remuxes Re:Zero v2/master.m3u8 on-the-fly into a Matroska (.mkv) stream with all JP/EN audio and subtitle tracks,
-    /// ensuring 100% compatibility with Android TV ExoPlayer and browsers (zero video transcoding).
+    /// Remuxes Re:Zero v2 HLS tracks into a seekable Matroska (.mkv) file on disk (cached, LRU-pruned)
+    /// and serves it with full HTTP Range support so clients get exact duration, instant seeking,
+    /// and reliable JP/EN audio and subtitle switching identical to local MKV files.
     /// </summary>
     [HttpGet("Stream/rezero/{arc}/{ep}.mkv")]
+    [HttpHead("Stream/rezero/{arc}/{ep}.mkv")]
     [AllowAnonymous]
-    public async Task StreamRezeroMkv(string arc, string ep, CancellationToken cancellationToken)
+    public async Task<IActionResult> StreamRezeroMkv(string arc, string ep, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(arc) || string.IsNullOrWhiteSpace(ep) ||
             arc.Contains("..", StringComparison.Ordinal) || ep.Contains("..", StringComparison.Ordinal))
         {
-            Response.StatusCode = StatusCodes.Status400BadRequest;
-            return;
+            return BadRequest();
         }
 
-        var baseUrl = $"https://media.rezeroperfect.run/HLS/{Uri.EscapeDataString(arc)}/{Uri.EscapeDataString(ep)}/v2";
-        var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
+        Directory.CreateDirectory(RezeroCacheDir);
+        var safeKey = $"{arc}_{ep}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        var cachePath = Path.Combine(RezeroCacheDir, $"{safeKey}.mkv");
+        var partPath = $"{cachePath}.part";
 
-        var psi = new System.Diagnostics.ProcessStartInfo
+        if (!System.IO.File.Exists(cachePath))
         {
-            FileName = ffmpegPath,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("-v");
-        psi.ArgumentList.Add("error");
-        psi.ArgumentList.Add("-fflags");
-        psi.ArgumentList.Add("+genpts");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add($"{baseUrl}/video/1080p/index.m3u8");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add($"{baseUrl}/audio/jp/index.m3u8");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add($"{baseUrl}/audio/en/index.m3u8");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add($"{baseUrl}/subs/jp/jp.vtt?v=v2");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add($"{baseUrl}/subs/en/en.vtt?v=v2");
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("0:v:0");
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("1:a:0");
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("2:a:0");
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("3:s:0?");
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("4:s:0?");
-        psi.ArgumentList.Add("-c:v");
-        psi.ArgumentList.Add("copy");
-        psi.ArgumentList.Add("-c:a");
-        psi.ArgumentList.Add("copy");
-        psi.ArgumentList.Add("-c:s");
-        psi.ArgumentList.Add("srt");
-        psi.ArgumentList.Add("-metadata:s:a:0");
-        psi.ArgumentList.Add("language=jpn");
-        psi.ArgumentList.Add("-metadata:s:a:0");
-        psi.ArgumentList.Add("title=Japanese");
-        psi.ArgumentList.Add("-disposition:a:0");
-        psi.ArgumentList.Add("default");
-        psi.ArgumentList.Add("-metadata:s:a:1");
-        psi.ArgumentList.Add("language=eng");
-        psi.ArgumentList.Add("-metadata:s:a:1");
-        psi.ArgumentList.Add("title=English");
-        psi.ArgumentList.Add("-disposition:a:1");
-        psi.ArgumentList.Add("0");
-        psi.ArgumentList.Add("-metadata:s:s:0");
-        psi.ArgumentList.Add("language=eng");
-        psi.ArgumentList.Add("-metadata:s:s:0");
-        psi.ArgumentList.Add("title=English (Japanese Audio)");
-        psi.ArgumentList.Add("-disposition:s:0");
-        psi.ArgumentList.Add("default");
-        psi.ArgumentList.Add("-metadata:s:s:1");
-        psi.ArgumentList.Add("language=eng");
-        psi.ArgumentList.Add("-metadata:s:s:1");
-        psi.ArgumentList.Add("title=English Dub");
-        psi.ArgumentList.Add("-disposition:s:1");
-        psi.ArgumentList.Add("0");
-        psi.ArgumentList.Add("-max_interleave_delta");
-        psi.ArgumentList.Add("0");
-        psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add("matroska");
-        psi.ArgumentList.Add("pipe:1");
-
-        using var proc = System.Diagnostics.Process.Start(psi);
-        if (proc == null)
-        {
-            Response.StatusCode = StatusCodes.Status500InternalServerError;
-            return;
-        }
-
-        Response.StatusCode = StatusCodes.Status200OK;
-        Response.ContentType = "video/x-matroska";
-        Response.Headers["Access-Control-Allow-Origin"] = "*";
-
-        using var reg = cancellationToken.Register(() =>
-        {
+            var gate = RezeroRemuxLocks.GetOrAdd(safeKey, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (!proc.HasExited)
+                if (!System.IO.File.Exists(cachePath))
                 {
-                    proc.Kill(entireProcessTree: true);
+                    PruneRezeroCache();
+                    var baseUrl = $"https://media.rezeroperfect.run/HLS/{Uri.EscapeDataString(arc)}/{Uri.EscapeDataString(ep)}/v2";
+                    var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
+
+                    var psi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = ffmpegPath,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    psi.ArgumentList.Add("-v");
+                    psi.ArgumentList.Add("error");
+                    psi.ArgumentList.Add("-y");
+                    psi.ArgumentList.Add("-fflags");
+                    psi.ArgumentList.Add("+genpts");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add($"{baseUrl}/video/1080p/index.m3u8");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add($"{baseUrl}/audio/jp/index.m3u8");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add($"{baseUrl}/audio/en/index.m3u8");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add($"{baseUrl}/subs/jp/jp.vtt?v=v2");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add($"{baseUrl}/subs/en/en.vtt?v=v2");
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("0:v:0");
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("1:a:0");
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("2:a:0");
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("3:s:0?");
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("4:s:0?");
+                    psi.ArgumentList.Add("-c:v");
+                    psi.ArgumentList.Add("copy");
+                    psi.ArgumentList.Add("-c:a");
+                    psi.ArgumentList.Add("copy");
+                    psi.ArgumentList.Add("-c:s");
+                    psi.ArgumentList.Add("srt");
+                    psi.ArgumentList.Add("-metadata:s:a:0");
+                    psi.ArgumentList.Add("language=jpn");
+                    psi.ArgumentList.Add("-metadata:s:a:0");
+                    psi.ArgumentList.Add("title=Japanese");
+                    psi.ArgumentList.Add("-disposition:a:0");
+                    psi.ArgumentList.Add("default");
+                    psi.ArgumentList.Add("-metadata:s:a:1");
+                    psi.ArgumentList.Add("language=eng");
+                    psi.ArgumentList.Add("-metadata:s:a:1");
+                    psi.ArgumentList.Add("title=English");
+                    psi.ArgumentList.Add("-disposition:a:1");
+                    psi.ArgumentList.Add("0");
+                    psi.ArgumentList.Add("-metadata:s:s:0");
+                    psi.ArgumentList.Add("language=eng");
+                    psi.ArgumentList.Add("-metadata:s:s:0");
+                    psi.ArgumentList.Add("title=English (Japanese Audio)");
+                    psi.ArgumentList.Add("-disposition:s:0");
+                    psi.ArgumentList.Add("default");
+                    psi.ArgumentList.Add("-metadata:s:s:1");
+                    psi.ArgumentList.Add("language=eng");
+                    psi.ArgumentList.Add("-metadata:s:s:1");
+                    psi.ArgumentList.Add("title=English Dub");
+                    psi.ArgumentList.Add("-disposition:s:1");
+                    psi.ArgumentList.Add("0");
+                    psi.ArgumentList.Add("-f");
+                    psi.ArgumentList.Add("matroska");
+                    psi.ArgumentList.Add(partPath);
+
+                    using var proc = System.Diagnostics.Process.Start(psi);
+                    if (proc == null)
+                    {
+                        return StatusCode(StatusCodes.Status500InternalServerError);
+                    }
+
+                    var stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);
+                    await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                    var stderr = await stderrTask.ConfigureAwait(false);
+
+                    if (proc.ExitCode != 0 || !System.IO.File.Exists(partPath))
+                    {
+                        _logger.LogWarning("Re:Zero MKV remux failed ({ExitCode}) for {Arc}/{Ep}: {Error}", proc.ExitCode, arc, ep, stderr);
+                        if (System.IO.File.Exists(partPath))
+                        {
+                            System.IO.File.Delete(partPath);
+                        }
+
+                        return StatusCode(StatusCodes.Status502BadGateway);
+                    }
+
+                    System.IO.File.Move(partPath, cachePath, overwrite: true);
                 }
             }
-            catch (Exception ex)
+            finally
             {
-                _logger.LogDebug(ex, "Could not kill ffmpeg remux process on client disconnect");
+                gate.Release();
             }
-        });
+        }
 
         try
         {
-            await proc.StandardOutput.BaseStream.CopyToAsync(Response.Body, cancellationToken).ConfigureAwait(false);
+            System.IO.File.SetLastAccessTimeUtc(cachePath, DateTime.UtcNow);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex)
         {
-            // Client disconnected
+            _logger.LogDebug(ex, "Could not update cache access time for {Path}", cachePath);
+        }
+
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+        return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
+    }
+
+    private static void PruneRezeroCache()
+    {
+        if (!Directory.Exists(RezeroCacheDir))
+        {
+            return;
+        }
+
+        var files = new DirectoryInfo(RezeroCacheDir)
+            .GetFiles("*.mkv")
+            .OrderByDescending(f => f.LastAccessTimeUtc)
+            .ToList();
+
+        for (var i = MaxCachedRezeroFiles - 1; i < files.Count; i++)
+        {
+            try
+            {
+                files[i].Delete();
+            }
+            catch (IOException)
+            {
+                // File currently being streamed
+            }
         }
     }
 
