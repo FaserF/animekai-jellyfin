@@ -176,7 +176,11 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                     }
 
                     var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
-                    await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+                    var finalStreamUrl = streamUrl.StartsWith("https://media.rezeroperfect.run/", StringComparison.OrdinalIgnoreCase) &&
+                                         streamUrl.Contains("/v2/", StringComparison.OrdinalIgnoreCase)
+                        ? "http://127.0.0.1:8096/AnimeKai/HlsProxy/" + streamUrl["https://media.rezeroperfect.run/".Length..]
+                        : streamUrl;
+                    await AnimeStorageLinker.WriteIfChangedAsync(strmFile, finalStreamUrl, cancellationToken).ConfigureAwait(false);
                 }
 
                 total++;
@@ -235,44 +239,12 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         }
 
         if (!string.IsNullOrWhiteSpace(strmContent) &&
-            strmContent.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
-            strmContent.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+            (strmContent.Contains("/AnimeKai/HlsProxy/", StringComparison.OrdinalIgnoreCase) ||
+             (strmContent.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
+              strmContent.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))))
         {
-            // v2/master.m3u8 does not send CORS headers for browser DirectPlay;
-            // disable DirectPlay so Jellyfin server remuxes/proxies HLS with all JP/EN audio & subtitle tracks.
-            var v2Streams = new List<MediaStream>
-            {
-                new() { Type = MediaStreamType.Audio, Index = 0, Codec = "aac", Channels = 2, Language = "jpn", Title = "Japanese", IsDefault = true },
-                new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Channels = 2, Language = "eng", Title = "English", IsDefault = false },
-                new() { Type = MediaStreamType.Subtitle, Index = 2, Codec = "webvtt", Language = "eng", Title = "English (Japanese Audio)", IsDefault = true },
-                new() { Type = MediaStreamType.Subtitle, Index = 3, Codec = "webvtt", Language = "eng", Title = "English (Dub)" },
-                new() { Type = MediaStreamType.Subtitle, Index = 4, Codec = "webvtt", Language = "fre", Title = "Français" },
-                new() { Type = MediaStreamType.Subtitle, Index = 5, Codec = "webvtt", Language = "por", Title = "Português (BR)" },
-                new() { Type = MediaStreamType.Subtitle, Index = 6, Codec = "webvtt", Language = "ger", Title = "Deutsch" },
-                new() { Type = MediaStreamType.Video, Index = 7, Codec = "h264", Width = 1920, Height = 1080, BitRate = 8000000, IsDefault = true }
-            };
-
-            return new[]
-            {
-                new MediaSourceInfo
-                {
-                    Id = item.Id.ToString("N"),
-                    Name = "1080p HLS (JP/EN Audio + Multi-Sub)",
-                    Path = strmContent,
-                    Protocol = MediaProtocol.Http,
-                    Container = "hls",
-                    Bitrate = 8000000,
-                    IsRemote = true,
-                    SupportsDirectPlay = false,
-                    SupportsDirectStream = true,
-                    SupportsTranscoding = true,
-                    SupportsProbing = false,
-                    DefaultAudioStreamIndex = 0,
-                    DefaultSubtitleStreamIndex = 2,
-                    RunTimeTicks = item.RunTimeTicks,
-                    MediaStreams = v2Streams
-                }
-            };
+            // Proxied via Jellyfin's /AnimeKai/HlsProxy so Jellyfin server remuxes #1 with all JP/EN audio & subtitle tracks.
+            return Array.Empty<MediaSourceInfo>();
         }
 
         var (arcPart, epPart, basePrefix) = ResolveStreamParts(path, strmContent);

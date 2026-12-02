@@ -218,6 +218,32 @@ public class AnimeController : ControllerBase
     }
 
     /// <summary>
+    /// Proxies Re:Zero HLS playlists and segments through Jellyfin so clients never hit CORS-blocked direct origins.
+    /// </summary>
+    [HttpGet("HlsProxy/{**path}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ProxyRezeroHls(string path, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains("..", StringComparison.Ordinal))
+        {
+            return BadRequest();
+        }
+
+        var upstreamUrl = $"https://media.rezeroperfect.run/{path.TrimStart('/')}{Request.QueryString}";
+        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var resp = await http.GetAsync(upstreamUrl, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return StatusCode((int)resp.StatusCode);
+        }
+
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+        var contentType = resp.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+        var bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        return File(bytes, contentType);
+    }
+
+    /// <summary>
     /// Request body for POST /AnimeKai/Request.
     /// </summary>
     public sealed class AnimeRequestDto
