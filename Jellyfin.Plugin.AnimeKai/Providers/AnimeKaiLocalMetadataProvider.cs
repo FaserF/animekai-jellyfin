@@ -143,6 +143,15 @@ internal static class AnimeKaiNfoReader
                 ep.ProviderIds.Clear();
                 changed = true;
             }
+
+            var epRatingText = root.Element("ratings")?.Element("rating")?.Element("value")?.Value?.Trim();
+            if (float.TryParse(epRatingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var epRating) &&
+                epRating > 0 &&
+                (!ep.CommunityRating.HasValue || Math.Abs(ep.CommunityRating.Value - epRating) > 0.01f))
+            {
+                ep.CommunityRating = epRating;
+                changed = true;
+            }
         }
 
         var lockText = root.Element("lockdata")?.Value?.Trim();

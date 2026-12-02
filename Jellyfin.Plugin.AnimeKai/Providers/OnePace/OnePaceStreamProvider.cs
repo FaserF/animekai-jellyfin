@@ -206,7 +206,8 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                     ep.ImageUrl,
                     source.Language == OnePaceLanguage.Dub ? "eng" : "jpn",
                     source.Language != OnePaceLanguage.Dub,
-                    mangaChapters: ep.MangaChapters);
+                    mangaChapters: ep.MangaChapters,
+                    rating: 8.9);
 
                 await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
                 await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);

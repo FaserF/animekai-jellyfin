@@ -128,19 +128,26 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 syncedBaseNames.Add(fileNameBase);
 
                 var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
+                var displayTitle = epTitle.StartsWith("Episode ", StringComparison.OrdinalIgnoreCase)
+                    ? $"{arc.Title} - Part {ep.Number} (Arc {arc.Number:D2})"
+                    : $"{epTitle} (Arc {arc.Number:D2})";
+                var animeEpsInfo = string.IsNullOrWhiteSpace(arc.AnimeEpisodes) ? string.Empty : $" | {arc.AnimeEpisodes}";
+                var epPlot = $"Arc {arc.Number:D2}: {arc.Title} — Part {ep.Number}/{arcEps.Episodes.Count}{animeEpsInfo}\n\n{arc.Description}".Trim();
+
                 var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                    $"Arc {arc.Number:D2}: {arc.Title} - {epTitle}",
+                    displayTitle,
                     isStandalone ? config.StandaloneSeriesTitle : "Re:Zero - Starting Life in Another World",
                     config.SeasonNumber,
                     globalIndex,
-                    arc.Description,
+                    epPlot,
                     !string.IsNullOrWhiteSpace(arc.WatchArtwork) ? arc.WatchArtwork : arc.Artwork,
                     config.PreferredLanguage.Contains("en") ? "eng" : "jpn",
                     !config.PreferredCaptions.Equals("clean", StringComparison.OrdinalIgnoreCase),
                     ep.Segments?.Intro?.Start,
                     ep.Segments?.Intro?.End,
                     ep.Segments?.Outro?.Start,
-                    ep.Segments?.Outro?.End);
+                    ep.Segments?.Outro?.End,
+                    rating: 8.1);
 
                 await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
 

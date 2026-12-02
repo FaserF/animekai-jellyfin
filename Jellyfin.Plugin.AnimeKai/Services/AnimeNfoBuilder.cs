@@ -101,7 +101,8 @@ internal static class AnimeNfoBuilder
         int? introEnd = null,
         int? outroStart = null,
         int? outroEnd = null,
-        string? mangaChapters = null)
+        string? mangaChapters = null,
+        double? rating = null)
     {
         var streamDetails = new XElement("streamdetails",
             new XElement("video",
@@ -135,6 +136,17 @@ internal static class AnimeNfoBuilder
         if (!string.IsNullOrWhiteSpace(mangaChapters))
         {
             elements.Add(new XElement("tag", $"Manga Chapters: {mangaChapters}"));
+        }
+
+        if (rating.HasValue && rating.Value > 0)
+        {
+            elements.Add(new XElement("ratings",
+                new XElement("rating",
+                    new XAttribute("name", "imdb"),
+                    new XAttribute("max", "10"),
+                    new XAttribute("default", "true"),
+                    new XElement("value", rating.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)),
+                    new XElement("votes", "0"))));
         }
 
         if (IsValidImageUrl(thumbUrl))

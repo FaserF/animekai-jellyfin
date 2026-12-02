@@ -118,7 +118,8 @@ public class NarutoKaiStreamProvider : IAnimeStreamProvider
                 null,
                 isDub ? "eng" : "jpn",
                 !isDub,
-                mangaChapters: vol.Chapters);
+                mangaChapters: vol.Chapters,
+                rating: 8.3);
 
             await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
             await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);

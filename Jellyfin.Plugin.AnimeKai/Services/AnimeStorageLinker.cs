@@ -369,8 +369,9 @@ internal static class AnimeStorageLinker
         int? introEnd = null,
         int? outroStart = null,
         int? outroEnd = null,
-        string? mangaChapters = null) =>
-        AnimeNfoBuilder.BuildEpisodeNfo(title, showTitle, seasonNumber, episodeNumber, plot, thumbUrl, lang, hasSubtitles, introStart, introEnd, outroStart, outroEnd, mangaChapters);
+        string? mangaChapters = null,
+        double? rating = null) =>
+        AnimeNfoBuilder.BuildEpisodeNfo(title, showTitle, seasonNumber, episodeNumber, plot, thumbUrl, lang, hasSubtitles, introStart, introEnd, outroStart, outroEnd, mangaChapters, rating);
 
     internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null) =>
         AnimeNfoBuilder.BuildSeasonNfo(title, seasonNumber, plot);
