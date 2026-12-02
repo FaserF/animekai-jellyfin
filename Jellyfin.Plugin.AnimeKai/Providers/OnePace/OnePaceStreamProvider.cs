@@ -394,7 +394,26 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
 
                 if (sources.Count > 0)
                 {
-                    episodes.Add(new OnePaceEpisode(epNum, epTitle, null, null, null, sources));
+                    var epPMatch = Regex.Match(epChunk, @"<p[^>]*>(.*?)</p>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                    var epDesc = epPMatch.Success
+                        ? WebUtility.HtmlDecode(HtmlTagRegex.Replace(epPMatch.Groups[1].Value, string.Empty)).Trim()
+                        : null;
+
+                    var chMatch = Regex.Match(epChunk, @"Covered manga chapters</span>(?:<span[^>]*>.*?</span>)?\s*([^<]+)", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                    var epChapters = chMatch.Success ? WebUtility.HtmlDecode(chMatch.Groups[1].Value).Trim() : null;
+
+                    var imgMatch = Regex.Match(epChunk, @"<img[^>]+src=""([^""]+)""", RegexOptions.IgnoreCase);
+                    string? epImageUrl = null;
+                    if (imgMatch.Success)
+                    {
+                        var rawSrc = WebUtility.HtmlDecode(imgMatch.Groups[1].Value).Trim();
+                        if (Uri.TryCreate(baseUri, rawSrc, out var resolvedImg))
+                        {
+                            epImageUrl = resolvedImg.ToString();
+                        }
+                    }
+
+                    episodes.Add(new OnePaceEpisode(epNum, epTitle, epDesc, epChapters, epImageUrl, sources));
                 }
             }
 
