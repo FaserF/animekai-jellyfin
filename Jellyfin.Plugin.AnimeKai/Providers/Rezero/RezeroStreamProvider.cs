@@ -235,11 +235,12 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         }
 
         if (!string.IsNullOrWhiteSpace(strmContent) &&
-            (strmContent.Contains("/AnimeKai/HlsProxy/", StringComparison.OrdinalIgnoreCase) ||
+            (strmContent.Contains("/AnimeKai/Stream/rezero/", StringComparison.OrdinalIgnoreCase) ||
+             strmContent.Contains("/AnimeKai/HlsProxy/", StringComparison.OrdinalIgnoreCase) ||
              (strmContent.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
               strmContent.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))))
         {
-            // Proxied via Jellyfin's /AnimeKai/HlsProxy so Jellyfin server remuxes #1 with all JP/EN audio & subtitle tracks.
+            // Self-contained multi-audio/multi-subtitle stream; do not append legacy 404 MP4 variants.
             return Array.Empty<MediaSourceInfo>();
         }
 
