@@ -218,6 +218,88 @@ public class AnimeController : ControllerBase
     }
 
     /// <summary>
+    /// Remuxes Re:Zero v2/master.m3u8 on-the-fly into a Matroska (.mkv) stream with all JP/EN audio and subtitle tracks,
+    /// ensuring 100% compatibility with Android TV ExoPlayer and browsers (zero video transcoding).
+    /// </summary>
+    [HttpGet("Stream/rezero/{arc}/{ep}.mkv")]
+    [AllowAnonymous]
+    public async Task StreamRezeroMkv(string arc, string ep, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(arc) || string.IsNullOrWhiteSpace(ep) ||
+            arc.Contains("..", StringComparison.Ordinal) || ep.Contains("..", StringComparison.Ordinal))
+        {
+            Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var m3u8Url = $"https://media.rezeroperfect.run/HLS/{Uri.EscapeDataString(arc)}/{Uri.EscapeDataString(ep)}/v2/master.m3u8";
+        var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
+
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-v");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(m3u8Url);
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:v:0");
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:a");
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:s?");
+        psi.ArgumentList.Add("-c:v");
+        psi.ArgumentList.Add("copy");
+        psi.ArgumentList.Add("-c:a");
+        psi.ArgumentList.Add("copy");
+        psi.ArgumentList.Add("-c:s");
+        psi.ArgumentList.Add("srt");
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("matroska");
+        psi.ArgumentList.Add("pipe:1");
+
+        using var proc = System.Diagnostics.Process.Start(psi);
+        if (proc == null)
+        {
+            Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return;
+        }
+
+        Response.StatusCode = StatusCodes.Status200OK;
+        Response.ContentType = "video/x-matroska";
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+
+        using var reg = cancellationToken.Register(() =>
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not kill ffmpeg remux process on client disconnect");
+            }
+        });
+
+        try
+        {
+            await proc.StandardOutput.BaseStream.CopyToAsync(Response.Body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Client disconnected
+        }
+    }
+
+    /// <summary>
     /// Proxies Re:Zero HLS playlists and segments through Jellyfin so clients never hit CORS-blocked direct origins.
     /// </summary>
     [HttpGet("HlsProxy/{**path}")]
