@@ -144,6 +144,16 @@ internal static class AnimeKaiNfoReader
                 changed = true;
             }
 
+            var epAiredText = root.Element("aired")?.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(epAiredText) &&
+                DateTime.TryParseExact(epAiredText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var airedDate) &&
+                ep.PremiereDate != airedDate)
+            {
+                ep.PremiereDate = airedDate;
+                ep.ProductionYear = airedDate.Year;
+                changed = true;
+            }
+
             var epRatingText = root.Element("ratings")?.Element("rating")?.Element("value")?.Value?.Trim();
             if (float.TryParse(epRatingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var epRating) &&
                 epRating > 0 &&

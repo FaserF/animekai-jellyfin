@@ -119,7 +119,8 @@ public class NarutoKaiStreamProvider : IAnimeStreamProvider
                 isDub ? "eng" : "jpn",
                 !isDub,
                 mangaChapters: vol.Chapters,
-                rating: 8.3);
+                rating: 8.3,
+                aired: ResolveVolumeAirDate(vol.VolumeNumber));
 
             await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
             await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
@@ -182,6 +183,14 @@ public class NarutoKaiStreamProvider : IAnimeStreamProvider
 
     private string ResolveShowDirectory(PluginConfiguration config, string storageRoot)
         => AnimeStorageLinker.ResolveShowDirectory(config, _libraryManager, "Naruto Kai", config.NarutoKaiTargetLibraryPath, storageRoot, "NarutoKai");
+
+    private static string ResolveVolumeAirDate(int volNumber)
+    {
+        var date = volNumber <= 27
+            ? new DateTime(2002, 10, 3).AddDays((volNumber - 1) * 35)
+            : new DateTime(2007, 2, 15).AddDays((volNumber - 28) * 80);
+        return date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     private static string Sanitize(string name)
     {

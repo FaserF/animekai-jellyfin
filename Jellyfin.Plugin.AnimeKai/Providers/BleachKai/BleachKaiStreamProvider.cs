@@ -119,7 +119,8 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
                 isDub ? "eng" : "jpn",
                 !isDub,
                 mangaChapters: vol.Chapters,
-                rating: 8.1);
+                rating: 8.1,
+                aired: ResolveVolumeAirDate(vol.VolumeNumber));
 
             await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
             await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
@@ -182,6 +183,14 @@ public class BleachKaiStreamProvider : IAnimeStreamProvider
 
     private string ResolveShowDirectory(PluginConfiguration config, string storageRoot)
         => AnimeStorageLinker.ResolveShowDirectory(config, _libraryManager, "Bleach Kai", config.BleachKaiTargetLibraryPath, storageRoot, "BleachKai");
+
+    private static string ResolveVolumeAirDate(int volNumber)
+    {
+        var date = volNumber <= 30
+            ? new DateTime(2004, 10, 5).AddDays((volNumber - 1) * 90)
+            : new DateTime(2022, 10, 11).AddDays((volNumber - 31) * 140);
+        return date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     private static string Sanitize(string name)
     {

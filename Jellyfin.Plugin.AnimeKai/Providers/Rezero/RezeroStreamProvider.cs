@@ -147,7 +147,8 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                     ep.Segments?.Intro?.End,
                     ep.Segments?.Outro?.Start,
                     ep.Segments?.Outro?.End,
-                    rating: 8.1);
+                    rating: 8.1,
+                    aired: ResolveArcAirDate(arc.Number, ep.Number));
 
                 await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
 
@@ -475,6 +476,20 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         }
 
         return Path.Combine(storageRoot, "Re - ZERO, Starting Life in Another World");
+    }
+
+    private static string ResolveArcAirDate(int arcNumber, int epNumber)
+    {
+        var baseDate = arcNumber switch
+        {
+            1 => new DateTime(2016, 4, 4),
+            2 => new DateTime(2016, 4, 25),
+            3 => new DateTime(2016, 6, 20),
+            4 => new DateTime(2020, 7, 8),
+            5 => new DateTime(2024, 10, 2),
+            _ => new DateTime(2026, 4, 1)
+        };
+        return baseDate.AddDays(Math.Max(0, epNumber - 1) * 7).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static string Sanitize(string name)

@@ -207,7 +207,8 @@ public class OnePaceStreamProvider : IAnimeStreamProvider
                     source.Language == OnePaceLanguage.Dub ? "eng" : "jpn",
                     source.Language != OnePaceLanguage.Dub,
                     mangaChapters: ep.MangaChapters,
-                    rating: 8.9);
+                    rating: 8.9,
+                    aired: new DateTime(1999, 10, 20).AddDays(Math.Max(0, seasonNumber - 1) * 240 + Math.Max(0, epNumber - 1) * 14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
                 await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
                 await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);

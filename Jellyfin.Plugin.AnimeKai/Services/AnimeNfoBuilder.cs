@@ -102,7 +102,8 @@ internal static class AnimeNfoBuilder
         int? outroStart = null,
         int? outroEnd = null,
         string? mangaChapters = null,
-        double? rating = null)
+        double? rating = null,
+        string? aired = null)
     {
         var streamDetails = new XElement("streamdetails",
             new XElement("video",
@@ -136,6 +137,11 @@ internal static class AnimeNfoBuilder
         if (!string.IsNullOrWhiteSpace(mangaChapters))
         {
             elements.Add(new XElement("tag", $"Manga Chapters: {mangaChapters}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(aired))
+        {
+            elements.Add(new XElement("aired", aired));
         }
 
         if (rating.HasValue && rating.Value > 0)
