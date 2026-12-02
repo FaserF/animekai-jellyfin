@@ -238,24 +238,9 @@ public class RezeroStreamProvider : IAnimeStreamProvider
             strmContent.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
             strmContent.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
         {
-            return new[]
-            {
-                new MediaSourceInfo
-                {
-                    Id = item.Id.ToString("N"),
-                    Name = "Adaptive HLS (Multi-Audio & Subtitles)",
-                    Path = strmContent,
-                    Protocol = MediaProtocol.Http,
-                    Container = "m3u8",
-                    Bitrate = 8000000,
-                    IsRemote = true,
-                    SupportsDirectPlay = true,
-                    SupportsDirectStream = true,
-                    SupportsTranscoding = true,
-                    SupportsProbing = true,
-                    RunTimeTicks = item.RunTimeTicks
-                }
-            };
+            // v2/master.m3u8 is a self-contained multi-audio/multi-subtitle HLS playlist;
+            // let Jellyfin's native .strm HLS handler probe and play it directly.
+            return Array.Empty<MediaSourceInfo>();
         }
 
         var (arcPart, epPart, basePrefix) = ResolveStreamParts(path, strmContent);
