@@ -274,12 +274,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             return config.ConsumetTargetLibraryPath;
         }
 
-        // DedicatedLibrary mode (default): Keep Consumet series isolated in its own dedicated library directory
+        // DedicatedLibrary mode (default): Place Consumet series directly inside the registered anime storage root
+        // so Jellyfin scans each show folder directly instead of misidentifying a parent "Consumet" folder as "Consumed".
         if (!string.Equals(config.ConsumetIntegrationMode, "Integrated", StringComparison.OrdinalIgnoreCase))
         {
-            var dedicatedDir = Path.Combine(storageRoot, "Consumet");
-            Directory.CreateDirectory(dedicatedDir);
-            return dedicatedDir;
+            Directory.CreateDirectory(storageRoot);
+            return storageRoot;
         }
 
         var primaryRoot = AnimeStorageLinker.ResolveTargetTvLibraryRoot(config, _libraryManager);
@@ -288,9 +288,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             return primaryRoot;
         }
 
-        var fallbackDir = Path.Combine(storageRoot, "Consumet");
-        Directory.CreateDirectory(fallbackDir);
-        return fallbackDir;
+        Directory.CreateDirectory(storageRoot);
+        return storageRoot;
     }
 
     private static string Sanitize(string name)
