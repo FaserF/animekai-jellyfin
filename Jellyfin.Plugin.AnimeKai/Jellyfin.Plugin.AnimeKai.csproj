@@ -56,6 +56,8 @@
   <ItemGroup>
     <None Remove="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.html" />
+    <None Remove="Web\animeRequestPage.html" />
+    <EmbeddedResource Include="Web\animeRequestPage.html" />
     <None Remove="thumb.png" />
     <EmbeddedResource Include="thumb.png" />
   </ItemGroup>

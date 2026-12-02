@@ -28,6 +28,8 @@ public class AnimeController : ControllerBase
     private readonly IAnimeSyncService _syncService;
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
     private readonly IRezeroApiClient _rezeroApiClient;
+    private readonly SeerrBridgeService _seerrBridge;
+    private readonly AnimeRequestService _requestService;
     private readonly MediaBrowser.Controller.Library.ILibraryManager _libraryManager;
     private readonly ILogger<AnimeController> _logger;
 
@@ -38,12 +40,16 @@ public class AnimeController : ControllerBase
         IAnimeSyncService syncService,
         IEnumerable<IAnimeStreamProvider> providers,
         IRezeroApiClient rezeroApiClient,
+        SeerrBridgeService seerrBridge,
+        AnimeRequestService requestService,
         MediaBrowser.Controller.Library.ILibraryManager libraryManager,
         ILogger<AnimeController> logger)
     {
         _syncService = syncService;
         _providers = providers;
         _rezeroApiClient = rezeroApiClient;
+        _seerrBridge = seerrBridge;
+        _requestService = requestService;
         _libraryManager = libraryManager;
         _logger = logger;
     }
@@ -163,6 +169,65 @@ public class AnimeController : ControllerBase
             p.DisplayName,
             Enabled = p.IsEnabled(Config)
         }));
+    }
+
+    /// <summary>
+    /// Discovers or searches anime via Seerr (anime-filtered) or Jikan fallback.
+    /// </summary>
+    [HttpGet("Discover")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<AnimeDiscoverItem>>> DiscoverAnime(
+        [FromQuery] string? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _seerrBridge.DiscoverAnimeAsync(query, Config, cancellationToken).ConfigureAwait(false);
+        return Ok(items);
+    }
+
+    /// <summary>
+    /// Lists recent anime requests submitted through the portal.
+    /// </summary>
+    [HttpGet("Requests")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<IReadOnlyList<AnimeRequestRecord>> GetRequests()
+    {
+        return Ok(_requestService.GetRequests());
+    }
+
+    /// <summary>
+    /// Submits an anime request, auto-fulfills via enabled providers/Consumet, and notifies via Seerr.
+    /// </summary>
+    [HttpPost("Request")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AnimeRequestRecord>> SubmitRequest(
+        [FromBody] AnimeRequestDto body,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(body?.Title))
+        {
+            return BadRequest(new { error = "Title is required." });
+        }
+
+        var username = User?.Identity?.Name ?? "Jellyfin User";
+        var record = await _requestService.SubmitRequestAsync(body.Title, body.Slug, body.TmdbId, username, cancellationToken).ConfigureAwait(false);
+        return Ok(record);
+    }
+
+    /// <summary>
+    /// Request body for POST /AnimeKai/Request.
+    /// </summary>
+    public sealed class AnimeRequestDto
+    {
+        /// <summary>Gets or sets the anime title.</summary>
+        public string Title { get; set; } = string.Empty;
+        /// <summary>Gets or sets the optional slug.</summary>
+        public string? Slug { get; set; }
+        /// <summary>Gets or sets the optional TMDB ID for Seerr notifications.</summary>
+        public int? TmdbId { get; set; }
     }
 
     /// <summary>

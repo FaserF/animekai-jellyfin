@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AnimeKai Request Portal</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --accent:#6366f1; --text:#f8fafc; --muted:#94a3b8; --ok:#22c55e; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width:1100px; margin:0 auto; padding:24px 16px; }
+    .hdr { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .search { display:flex; gap:8px; flex:1; max-width:460px; }
+    input { flex:1; padding:10px 14px; border-radius:8px; border:1px solid #334155; background:var(--card); color:var(--text); }
+    button { padding:10px 16px; border-radius:8px; border:none; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:16px; }
+    .card { background:var(--card); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; border:1px solid #334155; }
+    .card img { width:100%; height:260px; object-fit:cover; background:#020617; }
+    .body { padding:12px; display:flex; flex-direction:column; gap:8px; flex:1; }
+    .title { font-weight:700; font-size:14px; line-height:1.3; }
+    .meta { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; }
+    .req-list { margin-top:28px; display:flex; flex-direction:column; gap:8px; }
+    .req-row { background:var(--card); padding:10px 14px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+    .badge { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; background:rgba(34,197,94,.2); color:var(--ok); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <h2>AnimeKai &amp; Seerr Request Portal</h2>
+      <div class="search">
+        <input id="q" type="search" placeholder="Search anime (e.g. Frieren, One Piece, Naruto)..." />
+        <button id="btnSearch">Search</button>
+      </div>
+    </div>
+    <div id="grid" class="grid"></div>
+    <div class="req-list">
+      <h3>Recent Requests</h3>
+      <div id="reqs"></div>
+    </div>
+  </div>
+  <script>
+    const authHeaders = () => {
+      const token = (window.ApiClient && ApiClient.accessToken()) || '';
+      return token ? { 'Authorization': 'MediaBrowser Token="' + token + '"', 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+    };
+    async function loadDiscover(q) {
+      const url = '/AnimeKai/Discover' + (q ? '?query=' + encodeURIComponent(q) : '');
+      const res = await fetch(url, { headers: authHeaders() });
+      const items = res.ok ? await res.json() : [];
+      const grid = document.getElementById('grid');
+      grid.innerHTML = items.map(it => `
+        <div class="card">
+          ${it.posterUrl ? `<img src="${it.posterUrl}" alt="" loading="lazy" />` : '<div style="height:260px;background:#020617"></div>'}
+          <div class="body">
+            <div class="title">${it.title}</div>
+            <div class="meta"><span>${it.year || ''}</span><span>${it.rating ? '★ ' + it.rating.toFixed(1) : ''}</span></div>
+            <button onclick='requestAnime(${JSON.stringify(it.title)}, ${JSON.stringify(it.slug || "")}, ${it.source === "seerr" ? Number(it.id) || "null" : "null"}, this)'>Request</button>
+          </div>
+        </div>`).join('');
+    }
+    async function requestAnime(title, slug, tmdbId, btn) {
+      btn.disabled = true; btn.textContent = 'Requesting...';
+      const res = await fetch('/AnimeKai/Request', {
+        method: 'POST', headers: authHeaders(),
+        body: JSON.stringify({ title, slug, tmdbId })
+      });
+      btn.textContent = res.ok ? 'Requested ✓' : 'Failed';
+      loadRequests();
+    }
+    async function loadRequests() {
+      const res = await fetch('/AnimeKai/Requests', { headers: authHeaders() });
+      const rows = res.ok ? await res.json() : [];
+      document.getElementById('reqs').innerHTML = rows.map(r => `
+        <div class="req-row"><span><b>${r.title}</b> — ${r.message}</span><span class="badge">${r.status}</span></div>`).join('');
+    }
+    document.getElementById('btnSearch').onclick = () => loadDiscover(document.getElementById('q').value.trim());
+    document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') loadDiscover(e.target.value.trim()); });
+    loadDiscover(''); loadRequests();
+  </script>
+</body>
+</html>

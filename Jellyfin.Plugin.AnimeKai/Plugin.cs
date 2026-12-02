@@ -46,6 +46,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             {
                 Name = Name,
                 EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html"
+            },
+            new PluginPageInfo
+            {
+                Name = "AnimeKai Request Portal",
+                EmbeddedResourcePath = $"{GetType().Namespace}.Web.animeRequestPage.html"
             }
         };
     }

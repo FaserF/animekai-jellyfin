@@ -328,6 +328,30 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string ConsumetSubscribedShows { get; set; } = string.Empty;
 
+    // ==========================================
+    // Seerr Integration & User Request Portal
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets the Seerr (Jellyseerr) base URL (e.g. http://jellyseerr:5055).
+    /// </summary>
+    public string SeerrUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Seerr API Key.
+    /// </summary>
+    public string SeerrApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether Seerr/user notifications are enabled on request fulfillment.
+    /// </summary>
+    public bool EnableNotifications { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the default fulfillment mode for requested anime ("Stream" or "Download").
+    /// </summary>
+    public string FulfillmentMode { get; set; } = "Stream";
+
     /// <summary>
     /// Clones this configuration.
     /// </summary>

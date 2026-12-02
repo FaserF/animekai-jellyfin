@@ -70,6 +70,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IAnimeStreamProvider, ConsumetStreamProvider>();
 
         // Register Services
+        serviceCollection.AddHttpClient<AniSkipService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2");
+        });
+        serviceCollection.AddHttpClient<SeerrBridgeService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2");
+        });
+        serviceCollection.AddSingleton<AnimeRequestService>();
         serviceCollection.AddSingleton<IAnimeSyncService, AnimeSyncService>();
         serviceCollection.AddSingleton<IMediaSourceProvider, AnimeMediaSourceProvider>();
     }
