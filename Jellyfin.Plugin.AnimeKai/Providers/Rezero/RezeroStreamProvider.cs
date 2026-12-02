@@ -176,11 +176,7 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                     }
 
                     var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
-                    var finalStreamUrl = streamUrl.StartsWith("https://media.rezeroperfect.run/", StringComparison.OrdinalIgnoreCase) &&
-                                         streamUrl.Contains("/v2/", StringComparison.OrdinalIgnoreCase)
-                        ? "http://127.0.0.1:8096/AnimeKai/HlsProxy/" + streamUrl["https://media.rezeroperfect.run/".Length..]
-                        : streamUrl;
-                    await AnimeStorageLinker.WriteIfChangedAsync(strmFile, finalStreamUrl, cancellationToken).ConfigureAwait(false);
+                    await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
                 }
 
                 total++;
