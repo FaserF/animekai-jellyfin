@@ -313,6 +313,24 @@
                         </button>
                     </div>
 
+                    <div class="verticalSection" style="margin-top: 20px;">
+                        <h3 class="sectionTitle">Seerr Integration &amp; Request Portal</h3>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtSeerrUrl">Seerr (Jellyseerr) URL</label>
+                            <input id="txtSeerrUrl" type="text" is="emby-input" placeholder="http://jellyseerr:5055" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtSeerrApiKey">Seerr API Key</label>
+                            <input id="txtSeerrApiKey" type="password" is="emby-input" />
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableNotifications" type="checkbox" is="emby-checkbox" />
+                                <span>Enable Seerr &amp; User Notifications on Fulfillment</span>
+                            </label>
+                        </div>
+                    </div>
+
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
@@ -388,6 +406,11 @@
                     page.querySelector("#txtConsumetApiUrl").value = config.ConsumetApiUrl || "http://consumet-proxy:3000";
                     page.querySelector("#selectConsumetProvider").value = config.ConsumetProvider || "hianime";
                     page.querySelector("#txtConsumetAnimeSlugs").value = config.ConsumetSubscribedShows || "";
+
+                    // Seerr
+                    page.querySelector("#txtSeerrUrl").value = config.SeerrUrl || "";
+                    page.querySelector("#txtSeerrApiKey").value = config.SeerrApiKey || "";
+                    page.querySelector("#chkEnableNotifications").checked = config.EnableNotifications !== false;
 
                     toggleSection("chkEnableRezero", "sectionRezeroSettings");
                     toggleSection("chkEnableOnePace", "sectionOnePaceSettings");
@@ -506,6 +529,11 @@
                         config.ConsumetApiUrl = page.querySelector("#txtConsumetApiUrl").value.trim();
                         config.ConsumetProvider = page.querySelector("#selectConsumetProvider").value;
                         config.ConsumetSubscribedShows = page.querySelector("#txtConsumetAnimeSlugs").value.trim();
+
+                        // Seerr
+                        config.SeerrUrl = page.querySelector("#txtSeerrUrl").value.trim();
+                        config.SeerrApiKey = page.querySelector("#txtSeerrApiKey").value.trim();
+                        config.EnableNotifications = page.querySelector("#chkEnableNotifications").checked;
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
