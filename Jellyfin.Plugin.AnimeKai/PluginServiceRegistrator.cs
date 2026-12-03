@@ -80,6 +80,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             client.Timeout = TimeSpan.FromSeconds(20);
             client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2");
         });
+        serviceCollection.AddHttpClient<NewznabIndexerService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(25);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2");
+        });
+        serviceCollection.AddSingleton<AnimeDownloadEmulationService>();
         serviceCollection.AddSingleton<AnimeRequestService>();
         serviceCollection.AddSingleton<IAnimeSyncService, AnimeSyncService>();
         serviceCollection.AddSingleton<IMediaSourceProvider, AnimeMediaSourceProvider>();

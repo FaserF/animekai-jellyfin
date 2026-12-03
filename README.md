@@ -126,6 +126,31 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `ConsumetProvider` | `string` | `"hianime"` | Scraper provider (`"hianime"`, `"zoro"`, `"animepahe"`). |
 | `ConsumetSubscribedShows` | `string` | `""` | Comma-separated anime slugs (e.g. `"naruto-1335, chainsaw-man"`). |
 
+### *Arr Provider (Prowlarr / Sonarr / Radarr / Seerr)
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `EnableArrIndexer` | `bool` | `true` | Exposes Newznab (`/AnimeKai/Newznab`) and SABnzbd (`/AnimeKai/Sabnzbd/api`) endpoints. |
+| `ArrApiKey` | `string` | Auto-generated | 32-char API key required by Prowlarr, Sonarr, and Radarr. |
+| `ArrFulfillmentMode` | `string` | `"Strm"` | `"Strm"` (instant zero-space `.strm` + `.nfo` in `/data/animekai/`) or `"MkvImport"` (remuxed `.mkv` for Sonarr/Radarr import). |
+| `ArrDownloadPath` | `string` | `""` | Optional folder used when `ArrFulfillmentMode` is `"MkvImport"`. |
+| `PublicServerUrl` | `string` | `""` | Public Jellyfin base URL used to rewrite Re:Zero/Consumet `.strm` links to seekable MKV remux endpoints. |
+
+---
+
+## 🧩 Prowlarr, Sonarr, Radarr & Seerr Setup
+
+1. **Copy API Key:** Open **Jellyfin Dashboard -> Plugins -> Anime Kai & Fan-Edits** and copy the generated `ArrApiKey`.
+2. **Add Download Client in Sonarr / Radarr:**
+   - **Type:** `SABnzbd` | **Name:** `AnimeKai`
+   - **Host:** `jellyfin` (or your Jellyfin IP/domain) | **Port:** `8096` | **URL Base:** `/AnimeKai/Sabnzbd`
+   - **API Key:** `<ArrApiKey>` | **Category:** `animekai`
+3. **Add Newznab Indexer in Prowlarr / Sonarr / Radarr:**
+   - **Type:** `Generic Newznab`
+   - **URL:** `http://jellyfin:8096` | **API Path:** `/AnimeKai/Newznab` | **API Key:** `<ArrApiKey>`
+   - **Categories:** `5070` (TV/Anime), `5000` (TV), `2040` (Movies/HD)
+   - **Priority:** Set **Priority `1`** on the Anime-targeted indexer (prefer `.strm` / AnimeKai first for anime) and **Priority `50`** on default/non-anime indexers.
+   - **Download Client (Sonarr v4 / Radarr v5):** Bind the `AnimeKai` Newznab indexer directly to the `AnimeKai` SABnzbd download client so Usenet downloads stay on your main SABnzbd instance.
+
 ---
 
 ## 📡 REST API & Backward Compatibility

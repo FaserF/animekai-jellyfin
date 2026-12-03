@@ -358,6 +358,30 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string FulfillmentMode { get; set; } = "Stream";
 
+    // ==========================================
+    // *Arr (Prowlarr / Sonarr / Radarr) Newznab & SABnzbd Provider
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the Newznab indexer and SABnzbd emulation endpoints are enabled.
+    /// </summary>
+    public bool EnableArrIndexer { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the API key required by Prowlarr, Sonarr, and Radarr for Newznab and SABnzbd endpoints.
+    /// </summary>
+    public string ArrApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the fulfillment mode when an *Arr app grabs a release ("Strm" [Default] or "MkvImport").
+    /// </summary>
+    public string ArrFulfillmentMode { get; set; } = "Strm";
+
+    /// <summary>
+    /// Gets or sets the target download directory used when ArrFulfillmentMode is "MkvImport".
+    /// </summary>
+    public string ArrDownloadPath { get; set; } = string.Empty;
+
     /// <summary>
     /// Clones this configuration.
     /// </summary>
