@@ -149,97 +149,115 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             try
             {
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
-                var response = await _httpClient.GetAsync(infoUrl, cancellationToken).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
+                HttpResponseMessage? response = null;
+                for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    _logger.LogInformation("Consumet info returned {Status} for {Slug} at {Url}", response.StatusCode, showSlug, infoUrl);
-                    continue;
-                }
-
-                var contentType = response.Content.Headers.ContentType?.MediaType;
-                if (contentType != null && !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
-                {
-                    _logger.LogInformation("Consumet API at {Url} returned non-JSON content type ({ContentType}). Skipping.", infoUrl, contentType);
-                    continue;
-                }
-
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var info = JsonSerializer.Deserialize<ConsumetAnimeInfo>(json);
-                if (info == null || info.Episodes == null || info.Episodes.Count == 0)
-                {
-                    continue;
-                }
-
-                var showTitle = info.GetPrimaryTitle();
-                var safeTitle = Sanitize(showTitle);
-                var targetShowDir = Path.Combine(targetBaseDir, safeTitle);
-                Directory.CreateDirectory(targetShowDir);
-
-                // tvshow.nfo
-                var tvshowNfo = Path.Combine(targetShowDir, "tvshow.nfo");
-                if (!File.Exists(tvshowNfo))
-                {
-                    var content = AnimeStorageLinker.BuildTvShowNfo(
-                        showTitle,
-                        info.Description ?? string.Empty,
-                        genres: info.Genres,
-                        posterUrl: info.Image ?? info.Cover);
-                    await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
-                }
-
-                var seasonFolder = "Season 01";
-                var targetSeasonDir = Path.Combine(targetShowDir, seasonFolder);
-                Directory.CreateDirectory(targetSeasonDir);
-                var writeDir = targetSeasonDir;
-
-                foreach (var ep in info.Episodes)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var epTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
-                    var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(epTitle)}";
-
-                    var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
-                    var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
-
-                    string? streamUrl = null;
-                    if (File.Exists(strmFile))
+                    response?.Dispose();
+                    response = await _httpClient.GetAsync(infoUrl, cancellationToken).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode)
                     {
-                        var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
-                        if (!string.IsNullOrWhiteSpace(existingUrl))
-                        {
-                            streamUrl = existingUrl;
-                        }
+                        break;
                     }
 
-                    if (string.IsNullOrWhiteSpace(streamUrl))
+                    if (attempt < 2)
                     {
-                        var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(ep.Id)}";
-                        streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
-                        if (string.IsNullOrWhiteSpace(streamUrl) &&
-                            baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
-                        {
-                            streamUrl = $"{baseUrl}anime/{provider}/stream/{Uri.EscapeDataString(ep.Id)}/master.m3u8";
-                        }
+                        await Task.Delay(700 * (attempt + 1), cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                using (response)
+                {
+                    if (response == null || !response.IsSuccessStatusCode)
+                    {
+                        _logger.LogInformation("Consumet info returned {Status} for {Slug} at {Url}", response?.StatusCode, showSlug, infoUrl);
+                        continue;
                     }
 
-                    if (string.IsNullOrWhiteSpace(streamUrl))
+                    var contentType = response.Content.Headers.ContentType?.MediaType;
+                    if (contentType != null && !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logger.LogInformation("Consumet API at {Url} returned non-JSON content type ({ContentType}). Skipping.", infoUrl, contentType);
+                        continue;
+                    }
+
+                    var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var info = JsonSerializer.Deserialize<ConsumetAnimeInfo>(json);
+                    if (info == null || info.Episodes == null || info.Episodes.Count == 0)
                     {
                         continue;
                     }
 
-                    await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+                    var showTitle = info.GetPrimaryTitle();
+                    var safeTitle = Sanitize(showTitle);
+                    var targetShowDir = Path.Combine(targetBaseDir, safeTitle);
+                    Directory.CreateDirectory(targetShowDir);
 
-                    var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                        epTitle,
-                        showTitle,
-                        1,
-                        ep.Number,
-                        ep.Description ?? info.Description,
-                        ep.Image ?? info.Image);
+                    // tvshow.nfo
+                    var tvshowNfo = Path.Combine(targetShowDir, "tvshow.nfo");
+                    if (!File.Exists(tvshowNfo))
+                    {
+                        var content = AnimeStorageLinker.BuildTvShowNfo(
+                            showTitle,
+                            info.Description ?? string.Empty,
+                            genres: info.Genres,
+                            posterUrl: info.Image ?? info.Cover);
+                        await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
+                    }
 
-                    await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                    var seasonFolder = "Season 01";
+                    var targetSeasonDir = Path.Combine(targetShowDir, seasonFolder);
+                    Directory.CreateDirectory(targetSeasonDir);
+                    var writeDir = targetSeasonDir;
 
-                    totalSynced++;
+                    foreach (var ep in info.Episodes)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var epTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
+                        var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(epTitle)}";
+
+                        var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
+                        var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
+
+                        string? streamUrl = null;
+                        if (File.Exists(strmFile))
+                        {
+                            var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
+                            if (!string.IsNullOrWhiteSpace(existingUrl))
+                            {
+                                streamUrl = existingUrl;
+                            }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(streamUrl))
+                        {
+                            var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(ep.Id)}";
+                            streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+                            if (string.IsNullOrWhiteSpace(streamUrl) &&
+                                baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
+                            {
+                                streamUrl = $"{baseUrl}anime/{provider}/stream/{Uri.EscapeDataString(ep.Id)}/master.m3u8";
+                            }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(streamUrl))
+                        {
+                            continue;
+                        }
+
+                        await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+
+                        var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
+                            epTitle,
+                            showTitle,
+                            1,
+                            ep.Number,
+                            ep.Description ?? info.Description,
+                            ep.Image ?? info.Image);
+
+                        await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+
+                        totalSynced++;
+                    }
                 }
             }
             catch (Exception ex)
@@ -252,6 +270,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
         return new ProviderSyncResult(ProviderId, DisplayName, true, totalSynced, $"Consumet synced {totalSynced} episodes across {shows.Length} subscribed series.");
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime FetchedUtc, ConsumetWatchResponse Watch)> WatchCache = new();
 
     /// <inheritdoc />
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(BaseItem item, CancellationToken cancellationToken)
@@ -270,12 +290,89 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             return Array.Empty<MediaSourceInfo>();
         }
 
-        return new[]
+        var mediaStreams = new List<MediaStream>
         {
-            new MediaSourceInfo
+            new()
+            {
+                Type = MediaStreamType.Video,
+                Index = 0,
+                Codec = "h264",
+                IsDefault = true
+            },
+            new()
+            {
+                Type = MediaStreamType.Audio,
+                Index = 1,
+                Codec = "aac",
+                Language = "jpn",
+                Title = "Japanese (Original)",
+                IsDefault = true
+            }
+        };
+
+        var watch = await TryFetchWatchForStreamAsync(strmUrl, cancellationToken).ConfigureAwait(false);
+        if (watch?.Subtitles != null)
+        {
+            var idx = 2;
+            foreach (var sub in watch.Subtitles)
+            {
+                if (string.IsNullOrWhiteSpace(sub.Url))
+                {
+                    continue;
+                }
+
+                var label = string.IsNullOrWhiteSpace(sub.Lang) ? "English" : sub.Lang.Trim();
+                mediaStreams.Add(new MediaStream
+                {
+                    Type = MediaStreamType.Subtitle,
+                    Index = idx++,
+                    Codec = "vtt",
+                    Language = MapSubtitleLanguage(label),
+                    Title = label,
+                    IsExternal = true,
+                    DeliveryMethod = MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External,
+                    DeliveryUrl = $"/AnimeKai/ConsumetSub?url={Uri.EscapeDataString(sub.Url)}",
+                    IsDefault = idx == 3
+                });
+            }
+        }
+
+        var sources = new List<MediaSourceInfo>();
+        if (watch?.Sources != null && watch.Sources.Count > 1)
+        {
+            for (var i = 0; i < watch.Sources.Count; i++)
+            {
+                var src = watch.Sources[i];
+                if (string.IsNullOrWhiteSpace(src.Url))
+                {
+                    continue;
+                }
+
+                var qLabel = string.IsNullOrWhiteSpace(src.Quality) ? "Auto" : src.Quality;
+                sources.Add(new MediaSourceInfo
+                {
+                    Id = $"{item.Id:N}_consumet_{i}",
+                    Name = $"Consumet HLS ({qLabel})",
+                    Path = src.Url,
+                    Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
+                    Container = src.IsM3U8 ? "hls" : "mp4",
+                    Bitrate = 8000000,
+                    IsRemote = true,
+                    SupportsDirectPlay = false,
+                    SupportsDirectStream = true,
+                    SupportsTranscoding = true,
+                    SupportsProbing = true,
+                    MediaStreams = mediaStreams
+                });
+            }
+        }
+
+        if (sources.Count == 0)
+        {
+            sources.Add(new MediaSourceInfo
             {
                 Id = $"{item.Id:N}_consumet",
-                Name = "Consumet HLS Gateway",
+                Name = "Consumet HLS Gateway (Adaptive)",
                 Path = strmUrl,
                 Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
                 Container = "hls",
@@ -284,9 +381,80 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 SupportsDirectPlay = false,
                 SupportsDirectStream = true,
                 SupportsTranscoding = true,
-                SupportsProbing = true
+                SupportsProbing = true,
+                MediaStreams = mediaStreams
+            });
+        }
+
+        return sources;
+    }
+
+    private async Task<ConsumetWatchResponse?> TryFetchWatchForStreamAsync(string strmUrl, CancellationToken cancellationToken)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            strmUrl,
+            @"^(https?://[^/]+)/anime/([^/]+)/stream/([^/]+)/master\.m3u8",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var watchUrl = $"{match.Groups[1].Value}/anime/{match.Groups[2].Value}/watch/{Uri.EscapeDataString(match.Groups[3].Value)}";
+        if (WatchCache.TryGetValue(watchUrl, out var cached) &&
+            (DateTime.UtcNow - cached.FetchedUtc).TotalMinutes < 30)
+        {
+            return cached.Watch;
+        }
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(6));
+            var res = await _httpClient.GetAsync(watchUrl, cts.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                return null;
             }
-        };
+
+            var json = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            if (watch != null)
+            {
+                WatchCache[watchUrl] = (DateTime.UtcNow, watch);
+            }
+
+            return watch;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not fetch Consumet watch metadata from {Url}", watchUrl);
+            return null;
+        }
+    }
+
+    private static string MapSubtitleLanguage(string label)
+    {
+        if (label.Contains("German", StringComparison.OrdinalIgnoreCase) || label.Contains("Deutsch", StringComparison.OrdinalIgnoreCase))
+        {
+            return "deu";
+        }
+
+        if (label.Contains("Spanish", StringComparison.OrdinalIgnoreCase))
+        {
+            return "spa";
+        }
+
+        if (label.Contains("French", StringComparison.OrdinalIgnoreCase))
+        {
+            return "fra";
+        }
+
+        return "eng";
     }
 
     private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)

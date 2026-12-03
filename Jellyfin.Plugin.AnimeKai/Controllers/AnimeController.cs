@@ -405,6 +405,32 @@ public class AnimeController : ControllerBase
     }
 
     /// <summary>
+    /// Proxies Consumet VTT subtitle tracks through Jellyfin so clients never hit CORS or CDN blocks.
+    /// </summary>
+    [HttpGet("ConsumetSub")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ProxyConsumetSubtitle([FromQuery] string url, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(url) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            return BadRequest();
+        }
+
+        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        using var resp = await http.GetAsync(uri, cancellationToken).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return StatusCode((int)resp.StatusCode);
+        }
+
+        var bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+        return File(bytes, "text/vtt; charset=utf-8");
+    }
+
+    /// <summary>
     /// Proxies Re:Zero HLS playlists and segments through Jellyfin so clients never hit CORS-blocked direct origins.
     /// </summary>
     [HttpGet("HlsProxy/{**path}")]
