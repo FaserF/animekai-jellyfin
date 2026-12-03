@@ -149,21 +149,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             try
             {
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
-                HttpResponseMessage? response = null;
-                for (var attempt = 0; attempt < 3; attempt++)
+                if (i > 0)
                 {
-                    response?.Dispose();
-                    response = await _httpClient.GetAsync(infoUrl, cancellationToken).ConfigureAwait(false);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        break;
-                    }
-
-                    if (attempt < 2)
-                    {
-                        await Task.Delay(700 * (attempt + 1), cancellationToken).ConfigureAwait(false);
-                    }
+                    await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
                 }
+
+                HttpResponseMessage? response = await SendWithRetryAsync(infoUrl, maxAttempts: 4, cancellationToken).ConfigureAwait(false);
 
                 using (response)
                 {
@@ -457,48 +448,85 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         return "eng";
     }
 
-    private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage?> SendWithRetryAsync(string url, int maxAttempts, CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < 2; attempt++)
+        HttpResponseMessage? response = null;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
+            response?.Dispose();
+            response = null;
             try
             {
-                var res = await _httpClient.GetAsync(watchApiUrl, cancellationToken).ConfigureAwait(false);
-                if (!res.IsSuccessStatusCode)
+                response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
                 {
-                    if (attempt == 0)
-                    {
-                        await Task.Delay(250, cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    return null;
+                    return response;
                 }
 
-                var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-                if (watch?.Sources == null || watch.Sources.Count == 0)
+                var code = (int)response.StatusCode;
+                var retryable = code == 429 || code >= 500;
+                if (!retryable || attempt == maxAttempts - 1)
                 {
-                    return null;
+                    return response;
                 }
 
-                var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
-                           ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
-                           ?? watch.Sources[0];
-
-                return primary.Url;
+                var delayMs = response.Headers.RetryAfter?.Delta is { } retryDelta
+                    ? (int)Math.Clamp(retryDelta.TotalMilliseconds, 500, 15000)
+                    : (int)(1000 * Math.Pow(2, attempt));
+                await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                response?.Dispose();
                 throw;
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url} (attempt {Attempt})", watchApiUrl, attempt + 1);
+                _logger.LogDebug(ex, "Consumet HTTP request failed for {Url} (attempt {Attempt}/{Max})", url, attempt + 1, maxAttempts);
+                if (attempt == maxAttempts - 1)
+                {
+                    return null;
+                }
+
+                await Task.Delay((int)(1000 * Math.Pow(2, attempt)), cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return null;
+        return response;
+    }
+
+    private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var res = await SendWithRetryAsync(watchApiUrl, maxAttempts: 3, cancellationToken).ConfigureAwait(false);
+            if (res == null || !res.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            if (watch?.Sources == null || watch.Sources.Count == 0)
+            {
+                return null;
+            }
+
+            var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
+                       ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
+                       ?? watch.Sources[0];
+
+            return primary.Url;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url}", watchApiUrl);
+            return null;
+        }
     }
 
     private string ResolveTargetDirectory(PluginConfiguration config, string storageRoot)
