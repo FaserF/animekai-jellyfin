@@ -19,6 +19,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public string DedicatedStoragePath { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the public Jellyfin base URL used in generated .strm files for remuxed endpoints (e.g. https://jellyfin.example.com).
+    /// Leave blank to write upstream HLS URLs directly.
+    /// </summary>
+    public string PublicServerUrl { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the dedicated anime storage root (e.g. /data/animekai)
     /// should be automatically registered as a media path in Jellyfin's primary TV library ("Serien").
     /// Eliminates the need for symlinks and MergerFS cross-filesystem overhead.

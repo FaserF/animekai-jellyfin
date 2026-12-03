@@ -68,6 +68,12 @@
                             <div class="fieldDescription">Fast local NVMe/SSD directory where all fan-edit shows, .strm, .nfo and artwork are directly saved (default: /data/animekai). Zero symlinks needed.</div>
                         </div>
 
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtPublicServerUrl">Public Jellyfin Base URL (for Remuxed .strm)</label>
+                            <input is="emby-input" type="url" id="txtPublicServerUrl" name="PublicServerUrl" class="emby-input" placeholder="https://jellyfin.example.com" />
+                            <div class="fieldDescription">Optional public Jellyfin URL (e.g. https://stream.example.com) used to rewrite Re:Zero HLS .strm files to seekable MKV remux endpoints. Leave blank to use upstream HLS URLs directly.</div>
+                        </div>
+
                         <div class="inputContainer" id="containerDefaultTargetLibrary" style="display: none;">
                             <label class="inputLabel inputLabelUnfocused" for="txtDefaultTargetLibraryPath">Legacy Target TV Library Path (Optional Override)</label>
                             <input is="emby-input" type="text" id="txtDefaultTargetLibraryPath" name="DefaultTargetLibraryPath" class="emby-input" placeholder="/data/tv" />
@@ -369,6 +375,7 @@
                     page.querySelector("#txtSyncIntervalHours").value = config.SyncIntervalHours || 12;
                     page.querySelector("#chkAutoRegisterLibraryPath").checked = config.AutoRegisterLibraryPath !== false;
                     page.querySelector("#txtDedicatedStoragePath").value = config.DedicatedStoragePath || "";
+                    page.querySelector("#txtPublicServerUrl").value = config.PublicServerUrl || "";
                     page.querySelector("#txtDefaultTargetLibraryPath").value = config.DefaultTargetLibraryPath || "";
 
                     // Re:Zero
@@ -492,6 +499,7 @@
                         config.SyncIntervalHours = parseInt(page.querySelector("#txtSyncIntervalHours").value, 10) || 12;
                         config.AutoRegisterLibraryPath = page.querySelector("#chkAutoRegisterLibraryPath").checked;
                         config.DedicatedStoragePath = page.querySelector("#txtDedicatedStoragePath").value.trim();
+                        config.PublicServerUrl = page.querySelector("#txtPublicServerUrl").value.trim();
                         config.DefaultTargetLibraryPath = page.querySelector("#txtDefaultTargetLibraryPath").value.trim();
 
                         // Re:Zero

@@ -175,6 +175,7 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                         continue;
                     }
 
+                    streamUrl = RewriteToSeekableMkvUrl(streamUrl, config.PublicServerUrl);
                     var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                     await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
                 }
@@ -406,6 +407,32 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         }
 
         return name;
+    }
+
+    internal static string RewriteToSeekableMkvUrl(string streamUrl, string? publicServerUrl)
+    {
+        if (string.IsNullOrWhiteSpace(publicServerUrl) || string.IsNullOrWhiteSpace(streamUrl))
+        {
+            return streamUrl;
+        }
+
+        const string hlsMarker = "/HLS/";
+        const string suffix = "/v2/master.m3u8";
+        var hlsIdx = streamUrl.IndexOf(hlsMarker, StringComparison.OrdinalIgnoreCase);
+        if (hlsIdx < 0 || !streamUrl.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return streamUrl;
+        }
+
+        var inner = streamUrl.Substring(hlsIdx + hlsMarker.Length, streamUrl.Length - (hlsIdx + hlsMarker.Length) - suffix.Length);
+        var parts = inner.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2)
+        {
+            return streamUrl;
+        }
+
+        var baseUrl = publicServerUrl.Trim().TrimEnd('/');
+        return $"{baseUrl}/AnimeKai/Stream/rezero/{parts[0]}/{parts[1]}.mkv";
     }
 
     private static string EnsureTrailingSlash(string? url, string fallback)
