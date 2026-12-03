@@ -219,7 +219,7 @@ public class AnimeController : ControllerBase
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> RezeroRemuxLocks = new();
     private const string RezeroCacheDir = "/tmp/animekai-rezero-cache";
-    private const int MaxCachedRezeroFiles = 4;
+    private const int MaxCachedRezeroFiles = 2;
 
     /// <summary>
     /// Remuxes Re:Zero v2 HLS tracks into a seekable Matroska (.mkv) file on disk (cached, LRU-pruned)
@@ -375,6 +375,21 @@ public class AnimeController : ControllerBase
             .GetFiles("*.mkv")
             .OrderByDescending(f => f.LastAccessTimeUtc)
             .ToList();
+
+        foreach (var stalePart in new DirectoryInfo(RezeroCacheDir).GetFiles("*.part"))
+        {
+            if (stalePart.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-15))
+            {
+                try
+                {
+                    stalePart.Delete();
+                }
+                catch (IOException)
+                {
+                    // File currently being written
+                }
+            }
+        }
 
         for (var i = MaxCachedRezeroFiles - 1; i < files.Count; i++)
         {

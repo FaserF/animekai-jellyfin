@@ -198,16 +198,34 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var epTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
                     var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(epTitle)}";
 
-                    // Fetch watch URL
-                    var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(ep.Id)}";
-                    var streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+                    var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
+                    var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
+
+                    string? streamUrl = null;
+                    if (File.Exists(strmFile))
+                    {
+                        var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
+                        if (!string.IsNullOrWhiteSpace(existingUrl))
+                        {
+                            streamUrl = existingUrl;
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(streamUrl))
+                    {
+                        var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(ep.Id)}";
+                        streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+                        if (string.IsNullOrWhiteSpace(streamUrl) &&
+                            baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
+                        {
+                            streamUrl = $"{baseUrl}anime/{provider}/stream/{Uri.EscapeDataString(ep.Id)}/master.m3u8";
+                        }
+                    }
+
                     if (string.IsNullOrWhiteSpace(streamUrl))
                     {
                         continue;
                     }
-
-                    var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
-                    var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
 
                     await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
@@ -236,35 +254,83 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
     }
 
     /// <inheritdoc />
-    public Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(BaseItem item, CancellationToken cancellationToken)
+    public async Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(BaseItem item, CancellationToken cancellationToken)
     {
-        // Consumet streams are self-contained HLS URLs written directly to the .strm files
-        return Task.FromResult(Enumerable.Empty<MediaSourceInfo>());
+        if (item is not Episode || string.IsNullOrWhiteSpace(item.Path) ||
+            !item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(item.Path))
+        {
+            return Array.Empty<MediaSourceInfo>();
+        }
+
+        var strmUrl = (await File.ReadAllTextAsync(item.Path, cancellationToken).ConfigureAwait(false)).Trim();
+        if (string.IsNullOrWhiteSpace(strmUrl) ||
+            !strmUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
+        {
+            return Array.Empty<MediaSourceInfo>();
+        }
+
+        return new[]
+        {
+            new MediaSourceInfo
+            {
+                Id = $"{item.Id:N}_consumet",
+                Name = "Consumet HLS Gateway",
+                Path = strmUrl,
+                Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
+                Container = "hls",
+                Bitrate = 8000000,
+                IsRemote = true,
+                SupportsDirectPlay = false,
+                SupportsDirectStream = true,
+                SupportsTranscoding = true,
+                SupportsProbing = true
+            }
+        };
     }
 
     private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
     {
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            var res = await _httpClient.GetAsync(watchApiUrl, cancellationToken).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return null;
+            try
+            {
+                var res = await _httpClient.GetAsync(watchApiUrl, cancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode)
+                {
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
 
-            var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-            if (watch?.Sources == null || watch.Sources.Count == 0) return null;
+                    return null;
+                }
 
-            // Prefer auto/default or 1080p
-            var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
-                       ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
-                       ?? watch.Sources[0];
+                var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+                if (watch?.Sources == null || watch.Sources.Count == 0)
+                {
+                    return null;
+                }
 
-            return primary.Url;
+                var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
+                           ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
+                           ?? watch.Sources[0];
+
+                return primary.Url;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url} (attempt {Attempt})", watchApiUrl, attempt + 1);
+            }
         }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url}", watchApiUrl);
-            return null;
-        }
+
+        return null;
     }
 
     private string ResolveTargetDirectory(PluginConfiguration config, string storageRoot)
