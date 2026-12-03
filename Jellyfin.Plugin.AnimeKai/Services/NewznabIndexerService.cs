@@ -81,7 +81,40 @@ public class NewznabIndexerService
         }
 
         var items = new List<XElement>();
-        if (!string.IsNullOrWhiteSpace(resolvedQuery) && !string.IsNullOrWhiteSpace(config.ConsumetApiUrl))
+        var isMovie = string.Equals(mode, "movie", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(resolvedQuery))
+        {
+            // Blank RSS / indexer test query from Prowlarr, Sonarr, or Radarr:
+            // return category-matching probe items so validation and RSS checks succeed without false grabs.
+            var probeCategories = isMovie
+                ? new[] { "2040" }
+                : string.Equals(mode, "tvsearch", StringComparison.OrdinalIgnoreCase)
+                    ? new[] { "5070" }
+                    : new[] { "5070", "2040" };
+
+            foreach (var cat in probeCategories)
+            {
+                var probeMovie = cat == "2040";
+                var token = EncodeToken(new NzbPayloadToken(
+                    "consumet",
+                    config.ConsumetProvider,
+                    "probe",
+                    "AnimeKai Feed Probe",
+                    "probe",
+                    1,
+                    1,
+                    tmdbId,
+                    tvdbId,
+                    imdbId,
+                    probeMovie));
+                var releaseTitle = probeMovie
+                    ? "[AnimeKai] AnimeKai Newznab Movie Feed Ready (2026) [1080p][Multi-Audio][Multi-Sub]"
+                    : "[AnimeKai] AnimeKai Newznab Anime Feed Ready - S01E01 [1080p][Multi-Audio][Multi-Sub]";
+                var downloadUrl = $"{requestBaseUrl.TrimEnd('/')}/AnimeKai/Newznab?t=get&id={Uri.EscapeDataString(token)}&apikey={Uri.EscapeDataString(apiKey)}";
+                items.Add(BuildRssItem(releaseTitle, downloadUrl, token, cat, 1, 1, tvdbId, imdbId, tmdbId));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(config.ConsumetApiUrl))
         {
             var results = await SearchConsumetAsync(resolvedQuery, config, cancellationToken).ConfigureAwait(false);
             foreach (var show in results.Take(5))
@@ -93,7 +126,6 @@ public class NewznabIndexerService
                     continue;
                 }
 
-                var isMovie = string.Equals(mode, "movie", StringComparison.OrdinalIgnoreCase);
                 var matchedEps = episode.HasValue
                     ? info.Episodes.Where(e => e.Number == episode.Value).ToList()
                     : info.Episodes.Take(isMovie ? 1 : 5).ToList();
