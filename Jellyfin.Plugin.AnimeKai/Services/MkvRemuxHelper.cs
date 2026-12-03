@@ -91,10 +91,12 @@ internal static class MkvRemuxHelper
                 psi.ArgumentList.Add(sub.Url);
             }
 
+            var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
+
             psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add("0:v:0");
+            psi.ArgumentList.Add($"0:v:{bestVideoIdx}");
             psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add("0:a:0?");
+            psi.ArgumentList.Add("0:a?");
             for (var i = 0; i < subs.Count; i++)
             {
                 psi.ArgumentList.Add("-map");
@@ -107,13 +109,6 @@ internal static class MkvRemuxHelper
             psi.ArgumentList.Add("copy");
             psi.ArgumentList.Add("-c:s");
             psi.ArgumentList.Add("srt");
-
-            psi.ArgumentList.Add("-metadata:s:a:0");
-            psi.ArgumentList.Add("language=jpn");
-            psi.ArgumentList.Add("-metadata:s:a:0");
-            psi.ArgumentList.Add("title=Japanese");
-            psi.ArgumentList.Add("-disposition:a:0");
-            psi.ArgumentList.Add("default");
 
             var defaultSubIdx = subs.FindIndex(s => ConsumetMetadataEnricher.MapSubtitleLanguage(s.Lang ?? string.Empty) == "deu");
             if (defaultSubIdx < 0 && subs.Count > 0)
@@ -165,6 +160,42 @@ internal static class MkvRemuxHelper
         finally
         {
             gate.Release();
+        }
+    }
+
+    private static async Task<int> ResolveBestVideoStreamIndexAsync(HttpClient http, string masterM3u8Url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var text = await http.GetStringAsync(masterM3u8Url, cancellationToken).ConfigureAwait(false);
+            var lines = text.Split('\n');
+            var variantIdx = 0;
+            var bestIdx = 0;
+            long bestBw = -1;
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (!line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"BANDWIDTH=(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var bw = m.Success && long.TryParse(m.Groups[1].Value, out var val) ? val : 0;
+                if (bw >= bestBw)
+                {
+                    bestBw = bw;
+                    bestIdx = variantIdx;
+                }
+
+                variantIdx++;
+            }
+
+            return bestIdx;
+        }
+        catch (Exception)
+        {
+            return 0;
         }
     }
 
