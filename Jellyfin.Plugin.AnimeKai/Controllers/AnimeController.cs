@@ -405,6 +405,32 @@ public class AnimeController : ControllerBase
     }
 
     /// <summary>
+    /// Remuxes a Consumet HLS stream + all proxied VTT subtitles into a cached, seekable Matroska (.mkv) file
+    /// with full HTTP Range support and proper audio/subtitle language metadata.
+    /// </summary>
+    [HttpGet("Stream/consumet/{provider}/{episodeId}.mkv")]
+    [HttpHead("Stream/consumet/{provider}/{episodeId}.mkv")]
+    [AllowAnonymous]
+    public async Task<IActionResult> StreamConsumetMkv(string provider, string episodeId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(episodeId) ||
+            provider.Contains("..", StringComparison.Ordinal) || episodeId.Contains("..", StringComparison.Ordinal))
+        {
+            return BadRequest();
+        }
+
+        var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl;
+        var cachePath = await MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, _logger, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(cachePath) || !System.IO.File.Exists(cachePath))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway);
+        }
+
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+        return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
+    }
+
+    /// <summary>
     /// Proxies Consumet VTT subtitle tracks through Jellyfin so clients never hit CORS or CDN blocks.
     /// </summary>
     [HttpGet("ConsumetSub")]

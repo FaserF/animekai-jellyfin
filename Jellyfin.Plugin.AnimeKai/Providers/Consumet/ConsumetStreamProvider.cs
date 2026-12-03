@@ -20,76 +20,6 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 
 /// <summary>
-/// Model for Consumet anime info response.
-/// </summary>
-public class ConsumetAnimeInfo
-{
-    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
-    [JsonPropertyName("title")] public object? Title { get; set; }
-    [JsonPropertyName("description")] public string? Description { get; set; }
-    [JsonPropertyName("image")] public string? Image { get; set; }
-    [JsonPropertyName("cover")] public string? Cover { get; set; }
-    [JsonPropertyName("genres")] public List<string>? Genres { get; set; }
-    [JsonPropertyName("totalEpisodes")] public int TotalEpisodes { get; set; }
-    [JsonPropertyName("episodes")] public List<ConsumetEpisode>? Episodes { get; set; }
-
-    public string GetPrimaryTitle()
-    {
-        if (Title is JsonElement el)
-        {
-            if (el.ValueKind == JsonValueKind.String) return el.GetString() ?? Id;
-            if (el.ValueKind == JsonValueKind.Object)
-            {
-                if (el.TryGetProperty("english", out var eng) && eng.GetString() is { Length: > 0 } sEng) return sEng;
-                if (el.TryGetProperty("romaji", out var rom) && rom.GetString() is { Length: > 0 } sRom) return sRom;
-                if (el.TryGetProperty("native", out var nat) && nat.GetString() is { Length: > 0 } sNat) return sNat;
-            }
-        }
-        return Title?.ToString() ?? Id;
-    }
-}
-
-/// <summary>
-/// Model for Consumet episode item.
-/// </summary>
-public class ConsumetEpisode
-{
-    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
-    [JsonPropertyName("number")] public int Number { get; set; }
-    [JsonPropertyName("title")] public string? Title { get; set; }
-    [JsonPropertyName("description")] public string? Description { get; set; }
-    [JsonPropertyName("image")] public string? Image { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet episode watch stream response.
-/// </summary>
-public class ConsumetWatchResponse
-{
-    [JsonPropertyName("sources")] public List<ConsumetVideoSource>? Sources { get; set; }
-    [JsonPropertyName("subtitles")] public List<ConsumetSubtitle>? Subtitles { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet video source.
-/// </summary>
-public class ConsumetVideoSource
-{
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("isM3U8")] public bool IsM3U8 { get; set; }
-    [JsonPropertyName("quality")] public string? Quality { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet subtitle track.
-/// </summary>
-public class ConsumetSubtitle
-{
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("lang")] public string Lang { get; set; } = "English";
-}
-
-/// <summary>
 /// Provider for Consumet / AniCli HLS Scraper Gateway.
 /// Bridges an external self-hosted Consumet container (e.g. gogoanime, zoro, animepahe) to stream any anime series via direct HLS (.m3u8).
 /// </summary>
@@ -270,6 +200,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             continue;
                         }
 
+                        streamUrl = RewriteToSeekableMkvUrl(streamUrl, config.PublicServerUrl);
                         await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
                         if (enriched != null || !File.Exists(nfoFile))
@@ -513,6 +444,26 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         }
 
         return response;
+    }
+
+    internal static string RewriteToSeekableMkvUrl(string streamUrl, string? publicServerUrl)
+    {
+        if (string.IsNullOrWhiteSpace(publicServerUrl) || string.IsNullOrWhiteSpace(streamUrl))
+        {
+            return streamUrl;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            streamUrl,
+            @"^https?://[^/]+/anime/([^/]+)/stream/([^/]+)/master\.m3u8",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            return streamUrl;
+        }
+
+        var baseUrl = publicServerUrl.Trim().TrimEnd('/');
+        return $"{baseUrl}/AnimeKai/Stream/consumet/{match.Groups[1].Value}/{match.Groups[2].Value}.mkv";
     }
 
     private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)

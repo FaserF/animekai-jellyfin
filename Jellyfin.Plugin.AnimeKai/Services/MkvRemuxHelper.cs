@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.AnimeKai.Services;
+
+/// <summary>
+/// Shared helper for atomic, LRU-cached, seekable MKV remuxing via jellyfin-ffmpeg.
+/// </summary>
+internal static class MkvRemuxHelper
+{
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
+
+    internal static async Task<string?> EnsureConsumetMkvAsync(
+        string consumetBaseUrl,
+        string provider,
+        string episodeId,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        const string cacheDir = "/tmp/animekai-consumet-cache";
+        const int maxFiles = 2;
+        Directory.CreateDirectory(cacheDir);
+
+        var safeKey = $"{provider}_{episodeId}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        var cachePath = Path.Combine(cacheDir, $"{safeKey}.mkv");
+        if (File.Exists(cachePath))
+        {
+            Touch(cachePath);
+            return cachePath;
+        }
+
+        var gate = RemuxLocks.GetOrAdd($"c_{safeKey}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (File.Exists(cachePath))
+            {
+                Touch(cachePath);
+                return cachePath;
+            }
+
+            PruneCache(cacheDir, maxFiles);
+            var baseUrl = consumetBaseUrl.TrimEnd('/');
+            var watchUrl = $"{baseUrl}/anime/{Uri.EscapeDataString(provider)}/watch/{Uri.EscapeDataString(episodeId)}";
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+            var json = await http.GetStringAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            var streamUrl = watch?.Sources?.FirstOrDefault(s => s.IsM3U8)?.Url ?? watch?.Sources?.FirstOrDefault()?.Url;
+            if (string.IsNullOrWhiteSpace(streamUrl))
+            {
+                return null;
+            }
+
+            var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
+                .Where(s => !string.IsNullOrWhiteSpace(s.Url))
+                .ToList();
+
+            var partPath = $"{cachePath}.part";
+            var ffmpegPath = File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
+            var psi = new ProcessStartInfo
+            {
+                FileName = ffmpegPath,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            psi.ArgumentList.Add("-v");
+            psi.ArgumentList.Add("error");
+            psi.ArgumentList.Add("-y");
+            psi.ArgumentList.Add("-fflags");
+            psi.ArgumentList.Add("+genpts");
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(streamUrl);
+
+            foreach (var sub in subs)
+            {
+                psi.ArgumentList.Add("-i");
+                psi.ArgumentList.Add(sub.Url);
+            }
+
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add("0:v:0");
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add("0:a:0?");
+            for (var i = 0; i < subs.Count; i++)
+            {
+                psi.ArgumentList.Add("-map");
+                psi.ArgumentList.Add($"{i + 1}:s:0?");
+            }
+
+            psi.ArgumentList.Add("-c:v");
+            psi.ArgumentList.Add("copy");
+            psi.ArgumentList.Add("-c:a");
+            psi.ArgumentList.Add("copy");
+            psi.ArgumentList.Add("-c:s");
+            psi.ArgumentList.Add("srt");
+
+            psi.ArgumentList.Add("-metadata:s:a:0");
+            psi.ArgumentList.Add("language=jpn");
+            psi.ArgumentList.Add("-metadata:s:a:0");
+            psi.ArgumentList.Add("title=Japanese");
+            psi.ArgumentList.Add("-disposition:a:0");
+            psi.ArgumentList.Add("default");
+
+            var defaultSubIdx = subs.FindIndex(s => ConsumetMetadataEnricher.MapSubtitleLanguage(s.Lang ?? string.Empty) == "deu");
+            if (defaultSubIdx < 0 && subs.Count > 0)
+            {
+                defaultSubIdx = 0;
+            }
+
+            for (var i = 0; i < subs.Count; i++)
+            {
+                var label = string.IsNullOrWhiteSpace(subs[i].Lang) ? $"Subtitle {i + 1}" : subs[i].Lang!.Trim();
+                var langCode = ConsumetMetadataEnricher.MapSubtitleLanguage(label);
+                psi.ArgumentList.Add($"-metadata:s:s:{i}");
+                psi.ArgumentList.Add($"language={langCode}");
+                psi.ArgumentList.Add($"-metadata:s:s:{i}");
+                psi.ArgumentList.Add($"title={label}");
+                psi.ArgumentList.Add($"-disposition:s:{i}");
+                psi.ArgumentList.Add(i == defaultSubIdx ? "default" : "0");
+            }
+
+            psi.ArgumentList.Add("-f");
+            psi.ArgumentList.Add("matroska");
+            psi.ArgumentList.Add(partPath);
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+            {
+                return null;
+            }
+
+            var stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);
+            await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
+
+            if (proc.ExitCode != 0 || !File.Exists(partPath))
+            {
+                logger.LogWarning("Consumet MKV remux failed ({ExitCode}) for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, stderr);
+                if (File.Exists(partPath))
+                {
+                    File.Delete(partPath);
+                }
+
+                return null;
+            }
+
+            File.Move(partPath, cachePath, overwrite: true);
+            Touch(cachePath);
+            return cachePath;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static void PruneCache(string cacheDir, int maxFiles)
+    {
+        if (!Directory.Exists(cacheDir))
+        {
+            return;
+        }
+
+        var files = new DirectoryInfo(cacheDir)
+            .GetFiles("*.mkv")
+            .OrderByDescending(f => f.LastAccessTimeUtc)
+            .ToList();
+
+        foreach (var stalePart in new DirectoryInfo(cacheDir).GetFiles("*.part"))
+        {
+            if (stalePart.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-15))
+            {
+                try { stalePart.Delete(); } catch (IOException) { /* busy */ }
+            }
+        }
+
+        for (var i = maxFiles - 1; i < files.Count; i++)
+        {
+            try { files[i].Delete(); } catch (IOException) { /* busy */ }
+        }
+    }
+
+    private static void Touch(string path)
+    {
+        try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch (IOException) { /* ignore */ }
+    }
+}
