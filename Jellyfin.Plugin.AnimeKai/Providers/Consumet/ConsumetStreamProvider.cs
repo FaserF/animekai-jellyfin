@@ -183,17 +183,48 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var targetShowDir = Path.Combine(targetBaseDir, safeTitle);
                     Directory.CreateDirectory(targetShowDir);
 
-                    // tvshow.nfo
                     var tvshowNfo = Path.Combine(targetShowDir, "tvshow.nfo");
-                    if (!File.Exists(tvshowNfo))
+                    var existingNfoText = File.Exists(tvshowNfo)
+                        ? await File.ReadAllTextAsync(tvshowNfo, cancellationToken).ConfigureAwait(false)
+                        : string.Empty;
+                    var needsEnrich = string.IsNullOrWhiteSpace(existingNfoText) ||
+                                      existingNfoText.Contains("Streamed via HiAnime / Consumet HLS Gateway", StringComparison.OrdinalIgnoreCase) ||
+                                      (!existingNfoText.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
+                                       !existingNfoText.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase));
+
+                    EnrichedSeriesMeta? enriched = needsEnrich
+                        ? await ConsumetMetadataEnricher.FetchAsync(_httpClient, showTitle, _logger, cancellationToken).ConfigureAwait(false)
+                        : null;
+
+                    var displayShowTitle = enriched?.Title ?? showTitle;
+                    var showPlot = !string.IsNullOrWhiteSpace(enriched?.Plot) ? enriched.Plot : (info.Description ?? string.Empty);
+                    var showGenres = enriched?.Genres.Count > 0 ? enriched.Genres : info.Genres;
+                    var showPoster = enriched?.PosterUrl ?? info.Image ?? info.Cover;
+                    var showBanner = enriched?.BannerUrl;
+
+                    if (needsEnrich || !File.Exists(tvshowNfo))
                     {
                         var content = AnimeStorageLinker.BuildTvShowNfo(
-                            showTitle,
-                            info.Description ?? string.Empty,
-                            genres: info.Genres,
-                            posterUrl: info.Image ?? info.Cover);
+                            displayShowTitle,
+                            showPlot,
+                            originalTitle: enriched?.OriginalTitle ?? showTitle,
+                            genres: showGenres,
+                            studio: enriched?.Studio,
+                            posterUrl: showPoster,
+                            tvdbId: enriched?.TvdbId,
+                            imdbId: enriched?.ImdbId,
+                            imdbRating: enriched?.Rating,
+                            tmdbId: enriched?.TmdbId);
                         await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
                     }
+
+                    await ConsumetMetadataEnricher.DownloadArtworkIfMissingAsync(
+                        _httpClient,
+                        targetShowDir,
+                        showPoster,
+                        showBanner,
+                        _logger,
+                        cancellationToken).ConfigureAwait(false);
 
                     var seasonFolder = "Season 01";
                     var targetSeasonDir = Path.Combine(targetShowDir, seasonFolder);
@@ -203,8 +234,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     foreach (var ep in info.Episodes)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        var epTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
-                        var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(epTitle)}";
+                        var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
+                        EnrichedEpisodeMeta? epMeta = null;
+                        enriched?.Episodes.TryGetValue(ep.Number, out epMeta);
+
+                        var epTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title : rawEpTitle;
+                        var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(rawEpTitle)}";
 
                         var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                         var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
@@ -237,15 +272,20 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                         await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
-                        var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                            epTitle,
-                            showTitle,
-                            1,
-                            ep.Number,
-                            ep.Description ?? info.Description,
-                            ep.Image ?? info.Image);
+                        if (enriched != null || !File.Exists(nfoFile))
+                        {
+                            var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
+                                epTitle,
+                                displayShowTitle,
+                                1,
+                                ep.Number,
+                                !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
+                                !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),
+                                rating: epMeta?.Rating ?? enriched?.Rating,
+                                aired: epMeta?.AirDate);
 
-                        await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                            await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                        }
 
                         totalSynced++;
                     }
@@ -318,7 +358,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     Type = MediaStreamType.Subtitle,
                     Index = idx++,
                     Codec = "vtt",
-                    Language = MapSubtitleLanguage(label),
+                    Language = ConsumetMetadataEnricher.MapSubtitleLanguage(label),
                     Title = label,
                     IsExternal = true,
                     DeliveryMethod = MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External,
@@ -426,26 +466,6 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             _logger.LogDebug(ex, "Could not fetch Consumet watch metadata from {Url}", watchUrl);
             return null;
         }
-    }
-
-    private static string MapSubtitleLanguage(string label)
-    {
-        if (label.Contains("German", StringComparison.OrdinalIgnoreCase) || label.Contains("Deutsch", StringComparison.OrdinalIgnoreCase))
-        {
-            return "deu";
-        }
-
-        if (label.Contains("Spanish", StringComparison.OrdinalIgnoreCase))
-        {
-            return "spa";
-        }
-
-        if (label.Contains("French", StringComparison.OrdinalIgnoreCase))
-        {
-            return "fra";
-        }
-
-        return "eng";
     }
 
     private async Task<HttpResponseMessage?> SendWithRetryAsync(string url, int maxAttempts, CancellationToken cancellationToken)
