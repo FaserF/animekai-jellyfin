@@ -203,8 +203,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var showBanner = enriched?.BannerUrl;
 
                     var targetShowDir = isMovie ? probeMovieDir : probeTvDir;
+                    var existedBefore = Directory.Exists(targetShowDir);
                     Directory.CreateDirectory(targetShowDir);
-                    ConsumetTrendingHelper.UpdateTrendingMarker(targetShowDir, showSlug, subscribedSet.Contains(showSlug));
+                    ConsumetTrendingHelper.UpdateTrendingMarker(targetShowDir, showSlug, subscribedSet.Contains(showSlug), existedBefore);
 
                     var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
                     if ((needsEnrich && seasonNumber == 1 && episodeOffset == 0) || !File.Exists(nfoPath))

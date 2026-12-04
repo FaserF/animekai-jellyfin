@@ -70,7 +70,7 @@ public static class ConsumetTrendingHelper
     /// Writes or refreshes the .trending-managed marker for a trending-only series,
     /// or removes it if the slug is pinned in subscribed shows.
     /// </summary>
-    public static void UpdateTrendingMarker(string showDir, string slug, bool isSubscribed)
+    public static void UpdateTrendingMarker(string showDir, string slug, bool isSubscribed, bool existedBefore = false)
     {
         if (string.IsNullOrWhiteSpace(showDir) || !Directory.Exists(showDir))
         {
@@ -85,6 +85,12 @@ public static class ConsumetTrendingHelper
                 File.Delete(markerPath);
             }
 
+            return;
+        }
+
+        // Never mark pre-existing non-trending folders (e.g. One Pace, Re:Zero, manual shows) for auto-pruning.
+        if (existedBefore && !File.Exists(markerPath))
+        {
             return;
         }
 
