@@ -113,11 +113,14 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         var globalIndex = 1;
         var isDownload = string.Equals(config.SyncMode, "Download", StringComparison.OrdinalIgnoreCase);
 
+        var prefetchedArcs = await Task.WhenAll(
+            videosResponse.Arcs.Select(a => _apiClient.GetArcEpisodesAsync(a.Id, cancellationToken))).ConfigureAwait(false);
+
         for (var i = 0; i < videosResponse.Arcs.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var arc = videosResponse.Arcs[i];
-            var arcEps = await _apiClient.GetArcEpisodesAsync(arc.Id, cancellationToken).ConfigureAwait(false);
+            var arcEps = prefetchedArcs[i];
             if (arcEps?.Episodes == null || arcEps.Episodes.Count == 0) continue;
 
             foreach (var ep in arcEps.Episodes)

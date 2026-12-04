@@ -72,16 +72,22 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         Directory.CreateDirectory(targetBaseDir);
 
         var totalSynced = 0;
-        for (var i = 0; i < shows.Length; i++)
+        var isLocalProxy = baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase) ||
+                           baseUrl.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                           baseUrl.Contains("localhost", StringComparison.OrdinalIgnoreCase);
+        using var gate = new SemaphoreSlim(isLocalProxy ? 4 : 2, isLocalProxy ? 4 : 2);
+        var completed = 0;
+
+        var tasks = shows.Select(async (showSlug, i) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var showSlug = shows[i];
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
-                if (i > 0)
+                if (!isLocalProxy && i > 0)
                 {
-                    await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(250, cancellationToken).ConfigureAwait(false);
                 }
 
                 HttpResponseMessage? response = await SendWithRetryAsync(infoUrl, maxAttempts: 4, cancellationToken).ConfigureAwait(false);
@@ -91,21 +97,21 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     if (response == null || !response.IsSuccessStatusCode)
                     {
                         _logger.LogInformation("Consumet info returned {Status} for {Slug} at {Url}", response?.StatusCode, showSlug, infoUrl);
-                        continue;
+                        return;
                     }
 
                     var contentType = response.Content.Headers.ContentType?.MediaType;
                     if (contentType != null && !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
                     {
                         _logger.LogInformation("Consumet API at {Url} returned non-JSON content type ({ContentType}). Skipping.", infoUrl, contentType);
-                        continue;
+                        return;
                     }
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     var info = JsonSerializer.Deserialize<ConsumetAnimeInfo>(json);
                     if (info == null || info.Episodes == null || info.Episodes.Count == 0)
                     {
-                        continue;
+                        return;
                     }
 
                     var rawShowTitle = info.GetPrimaryTitle();
@@ -119,8 +125,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         cancellationToken).ConfigureAwait(false);
                     if (specialSynced >= 0)
                     {
-                        totalSynced += specialSynced;
-                        continue;
+                        Interlocked.Add(ref totalSynced, specialSynced);
+                        return;
                     }
 
                     var (showTitle, seasonNumber) = AnimeStorageMigration.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
@@ -179,10 +185,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         if (!string.IsNullOrWhiteSpace(streamUrl))
                         {
                             await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
-                            totalSynced++;
+                            Interlocked.Increment(ref totalSynced);
                         }
 
-                        continue;
+                        return;
                     }
 
                     var seasonFolder = $"Season {seasonNumber:D2}";
@@ -226,17 +232,23 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
                         }
 
-                        totalSynced++;
+                        Interlocked.Increment(ref totalSynced);
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogInformation(ex, "Could not sync Consumet anime {Show} from {Url}", showSlug, baseUrl);
             }
+            finally
+            {
+                gate.Release();
+                var done = Interlocked.Increment(ref completed);
+                progress?.Report((double)done / shows.Length * 100.0);
+            }
+        });
 
-            progress?.Report((double)(i + 1) / shows.Length * 100.0);
-        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
 
         return new ProviderSyncResult(ProviderId, DisplayName, true, totalSynced, $"Consumet synced {totalSynced} episodes across {shows.Length} subscribed series.");
     }
