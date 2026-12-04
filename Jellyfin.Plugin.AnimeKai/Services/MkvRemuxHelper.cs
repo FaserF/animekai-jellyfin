@@ -266,9 +266,20 @@ internal static class MkvRemuxHelper
             }
 
             var durationSeconds = watch?.DurationSeconds;
-            var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
-                .Where(s => !string.IsNullOrWhiteSpace(s.Url))
-                .ToList();
+            var subs = new List<ConsumetSubtitle>();
+            foreach (var sub in (watch?.Subtitles ?? new List<ConsumetSubtitle>()).Where(s => !string.IsNullOrWhiteSpace(s.Url)))
+            {
+                try
+                {
+                    using var subResp = await http.GetAsync(sub.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    if (subResp.IsSuccessStatusCode)
+                    {
+                        subs.Add(sub);
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception) { /* Skip unreachable subtitle */ }
+            }
             var (bestVideoIdx, audioTracks) = await ResolveMasterPlaylistInfoAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
             InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, durationSeconds, subs, bestVideoIdx, audioTracks);
             return (streamUrl, durationSeconds, subs, bestVideoIdx, audioTracks);

@@ -339,7 +339,7 @@ app.get('/anime/:provider/watch/:episodeId', async (req, res) => {
             dubUrl: entry.hasDub ? `http://${reqHost}/anime/${provider}/stream/${episodeId}/master.m3u8?category=dub` : null,
             durationSeconds: entry.durationSeconds || null,
             subtitles: (entry.subtitles || []).map((s, idx) => ({
-                url: `http://${reqHost}/anime/${provider}/stream/${episodeId}/sub_${idx}.vtt`,
+                url: `http://${reqHost}/anime/${provider}/stream/${episodeId}/sub_${idx}.vtt?category=${cat}`,
                 lang: s.lang
             }))
         });
@@ -542,9 +542,15 @@ app.get('/anime/:provider/stream/:episodeId/seg_:id.ts', async (req, res) => {
 
 app.get('/anime/:provider/stream/:episodeId/sub_:idx.vtt', async (req, res) => {
     const { episodeId, idx } = req.params;
+    const cat = req.query.category === 'dub' ? 'dub' : 'sub';
+    const subIdx = parseInt(idx, 10);
     try {
-        const entry = await resolveEpisodeStream(episodeId);
-        const sub = (entry.subtitles || [])[parseInt(idx, 10)];
+        let entry = await resolveEpisodeStream(episodeId, cat);
+        let sub = (entry.subtitles || [])[subIdx];
+        if (!sub || !sub.url) {
+            entry = await resolveEpisodeStream(episodeId, cat === 'dub' ? 'sub' : 'dub');
+            sub = (entry.subtitles || [])[subIdx];
+        }
         if (!sub || !sub.url) {
             return res.status(404).send('Subtitle not found');
         }
