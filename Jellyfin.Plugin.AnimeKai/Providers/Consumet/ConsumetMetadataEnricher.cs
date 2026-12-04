@@ -105,7 +105,10 @@ internal sealed record EnrichedSeriesMeta(
     string? TmdbId,
     string? TvdbId,
     IReadOnlyDictionary<int, EnrichedEpisodeMeta> Episodes,
-    bool IsMovie = false);
+    bool IsMovie = false,
+    string? Format = null,
+    string? ParentSeriesTitle = null,
+    int? SequelNumber = null);
 
 /// <summary>
 /// Enriches Consumet anime series and episodes with AniList + ani.zip metadata
@@ -125,6 +128,15 @@ internal static class ConsumetMetadataEnricher
             coverImage { extraLarge large }
             bannerImage
             studios(isMain: true) { nodes { name } }
+            relations {
+              edges {
+                relationType
+                node {
+                  format
+                  title { english romaji }
+                }
+              }
+            }
           }
         }
         """;
@@ -168,6 +180,33 @@ internal static class ConsumetMetadataEnricher
             var alId = mediaEl.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out var idVal) ? idVal : 0;
             var alFormat = GetStr(mediaEl, "format");
             var isMovie = string.Equals(alFormat, "MOVIE", StringComparison.OrdinalIgnoreCase);
+
+            string? parentTitle = null;
+            if (mediaEl.TryGetProperty("relations", out var relEl) &&
+                relEl.TryGetProperty("edges", out var edgesEl) &&
+                edgesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var edge in edgesEl.EnumerateArray())
+                {
+                    var relType = GetStr(edge, "relationType");
+                    if (!string.Equals(relType, "PARENT", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(relType, "PREQUEL", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (edge.TryGetProperty("node", out var nodeEl) &&
+                        string.Equals(GetStr(nodeEl, "format"), "TV", StringComparison.OrdinalIgnoreCase) &&
+                        nodeEl.TryGetProperty("title", out var ntEl))
+                    {
+                        parentTitle = GetStr(ntEl, "english") ?? GetStr(ntEl, "romaji");
+                        if (!string.IsNullOrWhiteSpace(parentTitle))
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
             var titleEl = mediaEl.TryGetProperty("title", out var tEl) ? tEl : default;
             var enTitle = GetStr(titleEl, "english");
             var romajiTitle = GetStr(titleEl, "romaji");
@@ -232,7 +271,9 @@ internal static class ConsumetMetadataEnricher
                 tmdbId,
                 tvdbId,
                 episodes,
-                isMovie);
+                isMovie,
+                alFormat,
+                parentTitle);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

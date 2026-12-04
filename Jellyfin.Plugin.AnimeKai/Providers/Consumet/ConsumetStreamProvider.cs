@@ -120,6 +120,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         info,
                         rawShowTitle,
                         showSlug,
+                        null,
                         (strmPath, epId) => ResolveOrReadEpisodeUrlAsync(strmPath, epId, baseUrl, provider, config.PublicServerUrl, cancellationToken),
                         _logger,
                         cancellationToken).ConfigureAwait(false);
@@ -129,7 +130,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         return;
                     }
 
-                    var (showTitle, seasonNumber, episodeOffset) = AnimeSeasonMapper.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
+                    var tvRoots = new[] { AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir), targetBaseDir, "/data/tv" };
+                    var (showTitle, seasonNumber, episodeOffset, isDynamicSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, null, tvRoots);
+                    if (isDynamicSpecial && seasonNumber == 0)
+                    {
+                        seasonNumber = 0;
+                    }
                     var safeTitle = Sanitize(showTitle);
                     var probeTvDir = Path.Combine(
                         string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)

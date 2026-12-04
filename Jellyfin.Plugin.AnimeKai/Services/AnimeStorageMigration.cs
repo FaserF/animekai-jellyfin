@@ -18,14 +18,6 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 /// </summary>
 internal static class AnimeStorageMigration
 {
-    internal static bool TryResolveSlimeSpecial(
-        string showTitle, string showSlug, int episodeNumber, string episodeTitle,
-        out int season0EpisodeNumber, out string canonicalEpTitle) =>
-        AnimeSeasonMapper.TryResolveSlimeSpecial(showTitle, showSlug, episodeNumber, episodeTitle, out season0EpisodeNumber, out canonicalEpTitle);
-
-    internal static string? FindExistingSlimeSeriesDir(IReadOnlyList<string> tvLibraryRoots) =>
-        AnimeSeasonMapper.FindExistingSlimeSeriesDir(tvLibraryRoots);
-
     internal static HashSet<int> GetExistingSpecialEpisodeNumbers(string seriesDir) =>
         AnimeSeasonMapper.GetExistingSpecialEpisodeNumbers(seriesDir);
 
@@ -34,15 +26,11 @@ internal static class AnimeStorageMigration
         ConsumetAnimeInfo info,
         string rawShowTitle,
         string showSlug,
+        EnrichedSeriesMeta? enriched,
         Func<string, string, Task<string?>> resolveEpisodeUrlAsync,
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        if (!TryResolveSlimeSpecial(rawShowTitle, showSlug, 1, string.Empty, out _, out _))
-        {
-            return -1;
-        }
-
         var tvRoots = (libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>())
             .Where(v => string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase))
             .SelectMany(v => v.Locations ?? Array.Empty<string>())
@@ -53,38 +41,46 @@ internal static class AnimeStorageMigration
             tvRoots.Add("/data/tv");
         }
 
-        var existingSlime = FindExistingSlimeSeriesDir(tvRoots);
-        if (string.IsNullOrWhiteSpace(existingSlime))
+        var (canonicalBase, _, _, isSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, enriched, tvRoots);
+        if (!isSpecial)
         {
             return -1;
         }
 
-        var s00Dir = Path.Combine(existingSlime, "Season 00");
+        var existingDir = AnimeSeasonMapper.FindExistingSeriesDir(canonicalBase, tvRoots);
+        if (string.IsNullOrWhiteSpace(existingDir))
+        {
+            return -1;
+        }
+
+        var s00Dir = Path.Combine(existingDir, "Season 00");
         Directory.CreateDirectory(s00Dir);
-        var existingNums = GetExistingSpecialEpisodeNumbers(existingSlime);
+        var existingNums = AnimeSeasonMapper.GetExistingSpecialEpisodeNumbers(existingDir);
+        var showName = Path.GetFileName(existingDir);
         var synced = 0;
 
         foreach (var ep in info.Episodes ?? new List<ConsumetEpisode>())
         {
             cancellationToken.ThrowIfCancellationRequested();
             var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
-            if (!TryResolveSlimeSpecial(rawShowTitle, showSlug, ep.Number, rawEpTitle, out var s00Ep, out var canonTitle) ||
-                existingNums.Contains(s00Ep))
+            var s00Ep = ep.Number;
+            if (existingNums.Contains(s00Ep))
             {
                 continue;
             }
 
-            var sBase = $"That Time I Got Reincarnated as a Slime - S00E{s00Ep:D2} - {SanitizeFile(canonTitle)}";
+            var epDisplayTitle = rawEpTitle;
+            var sBase = $"{SanitizeFile(Regex.Replace(showName, @"\s*\(\d{4}\)\s*$", string.Empty))} - S00E{s00Ep:D2} - {SanitizeFile(epDisplayTitle)}";
             var strmPath = Path.Combine(s00Dir, $"{sBase}.strm");
             var url = await resolveEpisodeUrlAsync(strmPath, ep.Id).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(url))
             {
                 await AnimeStorageLinker.WriteIfChangedAsync(strmPath, url, cancellationToken).ConfigureAwait(false);
-                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(canonTitle, "That Time I Got Reincarnated as a Slime", 0, s00Ep, ep.Description, ep.Image ?? info.Image);
+                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(epDisplayTitle, showName, 0, s00Ep, ep.Description, ep.Image ?? info.Image);
                 await AnimeStorageLinker.WriteIfChangedAsync(Path.Combine(s00Dir, $"{sBase}.nfo"), epNfo, cancellationToken).ConfigureAwait(false);
                 existingNums.Add(s00Ep);
                 synced++;
-                logger.LogInformation("Synced missing Slime special S00E{Ep:D2} into {Dir}", s00Ep, s00Dir);
+                logger.LogInformation("Synced missing special S00E{Ep:D2} into {Dir}", s00Ep, s00Dir);
             }
         }
 
@@ -202,24 +198,27 @@ internal static class AnimeStorageMigration
 
     private static int MigrateSlimeSpecialsIntoExistingSeries(string tvRoot, IReadOnlyList<string> tvLibraryRoots, ILogger logger)
     {
-        var slimeDir = FindExistingSlimeSeriesDir(tvLibraryRoots);
-        if (string.IsNullOrWhiteSpace(slimeDir))
-        {
-            return 0;
-        }
-
-        var season00Dir = Path.Combine(slimeDir, "Season 00");
-        Directory.CreateDirectory(season00Dir);
-        var existingSpecials = GetExistingSpecialEpisodeNumbers(slimeDir);
         var moved = 0;
 
         foreach (var dir in Directory.GetDirectories(tvRoot))
         {
             var folderName = Path.GetFileName(dir);
-            if (!TryResolveSlimeSpecial(folderName, folderName, 1, string.Empty, out _, out _))
+            var (canonicalBase, _, _, isSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(folderName, folderName, null, tvLibraryRoots);
+            if (!isSpecial)
             {
                 continue;
             }
+
+            var targetSeriesDir = AnimeSeasonMapper.FindExistingSeriesDir(canonicalBase, tvLibraryRoots);
+            if (string.IsNullOrWhiteSpace(targetSeriesDir) || string.Equals(targetSeriesDir, dir, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var targetSeason00 = Path.Combine(targetSeriesDir, "Season 00");
+            Directory.CreateDirectory(targetSeason00);
+            var targetExisting = GetExistingSpecialEpisodeNumbers(targetSeriesDir);
+            var targetShowName = Regex.Replace(Path.GetFileName(targetSeriesDir), @"\s*\(\d{4}\)\s*$", string.Empty);
 
             var s01Dir = Path.Combine(dir, "Season 01");
             if (Directory.Exists(s01Dir))
@@ -229,30 +228,25 @@ internal static class AnimeStorageMigration
                     var nfo = Path.ChangeExtension(strm, ".nfo");
                     var epNum = ParseEpisodeNumberFromFilename(Path.GetFileName(strm));
                     var rawTitle = Regex.Replace(Path.GetFileNameWithoutExtension(strm), @"^.*?\bS\d+E\d+\s*-\s*", string.Empty, RegexOptions.IgnoreCase).Trim();
-                    if (!TryResolveSlimeSpecial(folderName, folderName, epNum, rawTitle, out var s00Ep, out var canonicalTitle))
+                    if (targetExisting.Contains(epNum))
                     {
+                        logger.LogInformation("Skipping special S00E{Ep:D2} ({Title}): already present in {Dir}", epNum, rawTitle, targetSeason00);
                         continue;
                     }
 
-                    if (existingSpecials.Contains(s00Ep))
-                    {
-                        logger.LogInformation("Skipping Slime special S00E{Ep:D2} ({Title}): already present in {Dir}", s00Ep, canonicalTitle, season00Dir);
-                        continue;
-                    }
-
-                    var targetBase = $"That Time I Got Reincarnated as a Slime - S00E{s00Ep:D2} - {SanitizeFile(canonicalTitle)}";
-                    var targetStrm = Path.Combine(season00Dir, $"{targetBase}.strm");
-                    var targetNfo = Path.Combine(season00Dir, $"{targetBase}.nfo");
+                    var targetBase = $"{SanitizeFile(targetShowName)} - S00E{epNum:D2} - {SanitizeFile(rawTitle)}";
+                    var targetStrm = Path.Combine(targetSeason00, $"{targetBase}.strm");
+                    var targetNfo = Path.Combine(targetSeason00, $"{targetBase}.nfo");
                     File.Copy(strm, targetStrm, overwrite: false);
                     if (File.Exists(nfo))
                     {
-                        var nfoXml = RewriteNfoAsSeason00(File.ReadAllText(nfo), s00Ep, canonicalTitle);
+                        var nfoXml = RewriteNfoAsSeason00(File.ReadAllText(nfo), epNum, rawTitle);
                         File.WriteAllText(targetNfo, nfoXml);
                     }
 
-                    existingSpecials.Add(s00Ep);
+                    targetExisting.Add(epNum);
                     moved++;
-                    logger.LogInformation("Mapped missing Slime special S00E{Ep:D2} -> {Target}", s00Ep, targetStrm);
+                    logger.LogInformation("Mapped missing special S00E{Ep:D2} -> {Target}", epNum, targetStrm);
                 }
             }
 

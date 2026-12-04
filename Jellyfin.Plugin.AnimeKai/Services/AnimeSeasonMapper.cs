@@ -3,176 +3,128 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 
 namespace Jellyfin.Plugin.AnimeKai.Services;
 
 /// <summary>
-/// Maps multi-season Consumet entries, cours, and Slime specials into canonical series folders and season/episode numbers.
+/// Dynamically maps multi-season anime, cours, and OVAs/Specials using standard Jellyfin
+/// folder conventions and AniList metadata (with Rascal Does Not Dream as the sole explicit exception).
 /// </summary>
 internal static class AnimeSeasonMapper
 {
     private static readonly Regex SpecialEpisodeRegex = new(@"S00E(\d{1,3})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SeasonSuffixRegex = new(
+        @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)\s+Season|Series\s+(?<num>\d+))\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex PartSuffixRegex = new(
+        @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SpecialSuffixRegex = new(
+        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Final\s+Season|Episode\s+0.*)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset) ResolveCanonicalSeriesAndSeason(string showTitle, string showSlug)
+    internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset, bool IsSpecial) ResolveDynamicMapping(
+        string rawTitle,
+        string showSlug,
+        EnrichedSeriesMeta? enriched = null,
+        IReadOnlyList<string>? existingTvRoots = null)
     {
-        var combined = $"{showTitle} {showSlug}";
+        var combined = $"{rawTitle} {showSlug}";
+
+        // Sole explicit exception: Crunchyroll/TMDB groups Santa Claus under Bunny Girl Senpai Season 2
         if (combined.Contains("santa claus", StringComparison.OrdinalIgnoreCase) &&
             combined.Contains("rascal", StringComparison.OrdinalIgnoreCase))
         {
-            return ("Rascal does not dream of bunny girl senpai", 2, 0);
+            return ("Rascal does not dream of bunny girl senpai", 2, 0, false);
         }
 
-        if (combined.Contains("mushoku", StringComparison.OrdinalIgnoreCase))
+        // 1. Dynamic Special / OVA / OAD detection via AniList format or title suffix
+        var isSpecialFormat = string.Equals(enriched?.Format, "OVA", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(enriched?.Format, "SPECIAL", StringComparison.OrdinalIgnoreCase) ||
+                              SpecialSuffixRegex.IsMatch(rawTitle);
+
+        if (isSpecialFormat && !string.Equals(enriched?.Format, "MOVIE", StringComparison.OrdinalIgnoreCase))
         {
-            if (combined.Contains("season 2 part 2", StringComparison.OrdinalIgnoreCase) || combined.Contains("season-2-part-2", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Mushoku tensei jobless reincarnation", 2, 12);
-            }
-
-            if (combined.Contains("season 2", StringComparison.OrdinalIgnoreCase) || combined.Contains("season-2", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Mushoku tensei jobless reincarnation", 2, 0);
-            }
-
-            if (combined.Contains("part 2", StringComparison.OrdinalIgnoreCase) || combined.Contains("part-2", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Mushoku tensei jobless reincarnation", 1, 11);
-            }
-
-            return ("Mushoku tensei jobless reincarnation", 1, 0);
+            var baseFromTitle = SpecialSuffixRegex.Replace(rawTitle, "${base}").Trim();
+            var baseTitle = !string.IsNullOrWhiteSpace(enriched?.ParentSeriesTitle)
+                ? SeasonSuffixRegex.Replace(enriched.ParentSeriesTitle, "${base}").Trim()
+                : baseFromTitle;
+            baseTitle = MatchExistingFolderName(baseTitle, existingTvRoots) ?? baseTitle;
+            return (baseTitle, 0, 0, true);
         }
 
-        if (combined.Contains("kingdom of magic", StringComparison.OrdinalIgnoreCase) || combined.Contains("kingdom-of-magic", StringComparison.OrdinalIgnoreCase))
+        // 2. Dynamic Cour / Part detection (e.g. "... Season 2 Part 2" or "... Part 2")
+        var workingTitle = rawTitle.Trim();
+        var epOffset = 0;
+        var partMatch = PartSuffixRegex.Match(workingTitle);
+        if (partMatch.Success && int.TryParse(partMatch.Groups["part"].Value, out var partNum) && partNum >= 2)
         {
-            return ("Magi the labyrinth of magic", 2, 0);
+            workingTitle = partMatch.Groups["base"].Value.Trim();
+            epOffset = (partNum - 1) * 11;
         }
 
-        if (combined.Contains("the false faces", StringComparison.OrdinalIgnoreCase) || combined.Contains("the-false-faces", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("Utawarerumono", 2, 0);
-        }
-
-        if (combined.Contains("mask of truth", StringComparison.OrdinalIgnoreCase) || combined.Contains("mask-of-truth", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("Utawarerumono", 3, 0);
-        }
-
-        if (combined.Contains("fairy tail series 2", StringComparison.OrdinalIgnoreCase) || combined.Contains("fairy-tail-series-2", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("Fairy tail", 2, 0);
-        }
-
-        if (combined.Contains("fairy tail final series", StringComparison.OrdinalIgnoreCase) || combined.Contains("fairy-tail-final-series", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("Fairy tail", 3, 0);
-        }
-
-        var seasonMatch = Regex.Match(showTitle, @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)\s+Season)\s*$", RegexOptions.IgnoreCase);
-        if (seasonMatch.Success && int.TryParse(seasonMatch.Groups["num"].Value, out var sNum) && sNum >= 2)
+        // 3. Dynamic Season N / Nth Season / Series N detection
+        var seasonMatch = SeasonSuffixRegex.Match(workingTitle);
+        if (seasonMatch.Success && int.TryParse(seasonMatch.Groups["num"].Value, out var seasonNum) && seasonNum >= 2)
         {
             var baseTitle = seasonMatch.Groups["base"].Value.Trim();
-            if (baseTitle.Contains("shield hero", StringComparison.OrdinalIgnoreCase)) baseTitle = "The rising of the shield hero";
-            else if (baseTitle.Contains("golden kamuy", StringComparison.OrdinalIgnoreCase)) baseTitle = "Golden kamuy";
-            else if (baseTitle.Contains("iruma", StringComparison.OrdinalIgnoreCase)) baseTitle = "Welcome to demon school iruma kun";
-            else if (baseTitle.Contains("world trigger", StringComparison.OrdinalIgnoreCase)) baseTitle = "World trigger";
-
-            return (baseTitle, sNum, 0);
+            baseTitle = MatchExistingFolderName(baseTitle, existingTvRoots) ?? baseTitle;
+            return (baseTitle, seasonNum, epOffset, false);
         }
 
-        if (showTitle.Trim().Equals("World Trigger 2", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("World trigger", 2, 0);
-        }
-
-        return (showTitle, 1, 0);
+        // 4. Direct match against AniList PARENT/PREQUEL TV title when title differs from Season 1
+        var canonical = MatchExistingFolderName(workingTitle, existingTvRoots) ?? workingTitle;
+        return (canonical, 1, epOffset, false);
     }
 
-    internal static bool TryResolveSlimeSpecial(
-        string showTitle,
-        string showSlug,
-        int episodeNumber,
-        string episodeTitle,
-        out int season0EpisodeNumber,
-        out string canonicalEpTitle)
+    internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset) ResolveCanonicalSeriesAndSeason(string showTitle, string showSlug)
     {
-        season0EpisodeNumber = 0;
-        canonicalEpTitle = episodeTitle;
-        var combined = $"{showTitle} {showSlug}".ToLowerInvariant();
-        if (!combined.Contains("slime", StringComparison.Ordinal) ||
-            combined.Contains("slime diaries", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        if (combined.Contains("tales veldoras journal 2", StringComparison.Ordinal) ||
-            combined.Contains("veldoras-journal-2", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 8;
-            canonicalEpTitle = "Tales: Veldora's Journal 2";
-            return true;
-        }
-
-        if (combined.Contains("tales veldoras journal", StringComparison.Ordinal) ||
-            combined.Contains("veldoras-journal", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 1;
-            canonicalEpTitle = "Tales: Veldora's Journal";
-            return true;
-        }
-
-        if (combined.Contains("hinata sakaguchi", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 7;
-            canonicalEpTitle = "Digression: Hinata Sakaguchi";
-            return true;
-        }
-
-        if (combined.Contains("visions of coleus", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber switch { 1 => 10, 2 => 11, _ => 12 };
-            return true;
-        }
-
-        if (combined.Contains("luminous memories", StringComparison.Ordinal) ||
-            combined.Contains("luminus memories", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 14;
-            canonicalEpTitle = "Digression: Luminus Memories";
-            return true;
-        }
-
-        if (combined.Contains("season 03 specials", StringComparison.Ordinal) ||
-            combined.Contains("season-03-specials", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber == 1 ? 13 : 14;
-            canonicalEpTitle = episodeNumber == 1 ? "Digression: Diablo's Journal" : "Digression: Luminus Memories";
-            return true;
-        }
-
-        if (combined.Contains("slime oad", StringComparison.Ordinal) ||
-            combined.Contains("slime-oad", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber + 1;
-            return true;
-        }
-
-        return false;
+        var (title, season, offset, _) = ResolveDynamicMapping(showTitle, showSlug);
+        return (title, season, offset);
     }
 
-    internal static string? FindExistingSlimeSeriesDir(IReadOnlyList<string> tvLibraryRoots)
+    internal static string? MatchExistingFolderName(string candidateTitle, IReadOnlyList<string>? tvRoots)
     {
+        if (string.IsNullOrWhiteSpace(candidateTitle) || tvRoots == null || tvRoots.Count == 0)
+        {
+            return null;
+        }
+
+        var normCandidate = NormalizeTitleKey(Regex.Replace(candidateTitle, @"\s*\(\d{4}\)\s*$", string.Empty));
+        foreach (var root in tvRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var dirName = Path.GetFileName(dir);
+                var normDir = NormalizeTitleKey(Regex.Replace(dirName, @"\s*\(\d{4}\)\s*$", string.Empty));
+                if (string.Equals(normDir, normCandidate, StringComparison.Ordinal))
+                {
+                    return dirName;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    internal static string? FindExistingSeriesDir(string baseTitle, IReadOnlyList<string> tvLibraryRoots)
+    {
+        var normCandidate = NormalizeTitleKey(Regex.Replace(baseTitle, @"\s*\(\d{4}\)\s*$", string.Empty));
         foreach (var root in tvLibraryRoots)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
-            var match = Directory.GetDirectories(root)
-                .FirstOrDefault(d => Path.GetFileName(d).Contains("Reincarnated as a Slime", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Diaries", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("OAD", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Special", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Journal", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Digression", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Coleus", StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(match)) return match;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var dirName = Path.GetFileName(dir);
+                var normDir = NormalizeTitleKey(Regex.Replace(dirName, @"\s*\(\d{4}\)\s*$", string.Empty));
+                if (string.Equals(normDir, normCandidate, StringComparison.Ordinal) ||
+                    normDir.StartsWith(normCandidate, StringComparison.Ordinal))
+                {
+                    return dir;
+                }
+            }
         }
 
         return null;
@@ -206,4 +158,7 @@ internal static class AnimeSeasonMapper
 
         return existing;
     }
+
+    private static string NormalizeTitleKey(string s) =>
+        Regex.Replace(s.ToLowerInvariant(), @"[^a-z0-9]", string.Empty);
 }

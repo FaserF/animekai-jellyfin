@@ -60,20 +60,20 @@ public class StorageMigrationTests
         {
             var slimeMainS00 = Path.Combine(tvLibRoot, "That Time I Got Reincarnated as a Slime (2018)", "Season 00");
             Directory.CreateDirectory(slimeMainS00);
-            File.WriteAllText(Path.Combine(slimeMainS00, "Slime - S00E05.mkv"), "existing-mkv");
+            File.WriteAllText(Path.Combine(slimeMainS00, "Slime - S00E04.mkv"), "existing-mkv");
 
-            var slimeOad = Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime oad", "Season 01");
+            var slimeOad = Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime OAD", "Season 01");
             Directory.CreateDirectory(slimeOad);
             File.WriteAllText(Path.Combine(slimeOad, "OAD - S01E01 - The Tragedy of M.strm"), "https://example.com/1.mkv");
             File.WriteAllText(Path.Combine(slimeOad, "OAD - S01E04 - Teacher Part 2.strm"), "https://example.com/4.mkv");
 
             AnimeStorageMigration.MigrateLegacyFlatLayout(akRoot, NullLogger.Instance, new[] { tvLibRoot });
 
-            // S00E02 should be added cleanly without S01 prefix, S00E05 should NOT be duplicated, and redundant folder removed
-            Assert.True(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E02 - The Tragedy of M.strm")));
-            Assert.False(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E05 - Teacher Part 2.strm")));
-            Assert.True(File.Exists(Path.Combine(slimeMainS00, "Slime - S00E05.mkv")));
-            Assert.False(Directory.Exists(Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime oad")));
+            // S00E01 should be added cleanly, S00E04 should NOT be duplicated, and redundant folder removed
+            Assert.True(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E01 - The Tragedy of M.strm")));
+            Assert.False(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E04 - Teacher Part 2.strm")));
+            Assert.True(File.Exists(Path.Combine(slimeMainS00, "Slime - S00E04.mkv")));
+            Assert.False(Directory.Exists(Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime OAD")));
         }
         finally
         {
@@ -85,12 +85,12 @@ public class StorageMigrationTests
     }
 
     [Theory]
-    [InlineData("The Rising of the Shield Hero Season 2", "the-rising-of-the-shield-hero-season-2-882", "The rising of the shield hero", 2, 0)]
-    [InlineData("The Rising of the Shield Hero Season 4", "the-rising-of-the-shield-hero-season-4-271", "The rising of the shield hero", 4, 0)]
-    [InlineData("Mushoku Tensei: Jobless Reincarnation Part 2", "mushoku-tensei-jobless-reincarnation-part-2-453", "Mushoku tensei jobless reincarnation", 1, 11)]
-    [InlineData("Mushoku Tensei: Jobless Reincarnation Season 2 Part 2", "mushoku-tensei-jobless-reincarnation-season-2-part-2-147", "Mushoku tensei jobless reincarnation", 2, 12)]
-    [InlineData("Magi: The Kingdom of Magic", "magi-the-kingdom-of-magic-826", "Magi the labyrinth of magic", 2, 0)]
-    [InlineData("Welcome to Demon School! Iruma-kun Season 3", "welcome-to-demon-school-iruma-kun-season-3-954", "Welcome to demon school iruma kun", 3, 0)]
+    [InlineData("The Rising of the Shield Hero Season 2", "the-rising-of-the-shield-hero-season-2-882", "The Rising of the Shield Hero", 2, 0)]
+    [InlineData("The Rising of the Shield Hero Season 4", "the-rising-of-the-shield-hero-season-4-271", "The Rising of the Shield Hero", 4, 0)]
+    [InlineData("Mushoku Tensei: Jobless Reincarnation Part 2", "mushoku-tensei-jobless-reincarnation-part-2-453", "Mushoku Tensei: Jobless Reincarnation", 1, 11)]
+    [InlineData("Mushoku Tensei: Jobless Reincarnation Season 2 Part 2", "mushoku-tensei-jobless-reincarnation-season-2-part-2-147", "Mushoku Tensei: Jobless Reincarnation", 2, 11)]
+    [InlineData("Welcome to Demon School! Iruma-kun Season 3", "welcome-to-demon-school-iruma-kun-season-3-954", "Welcome to Demon School! Iruma-kun", 3, 0)]
+    [InlineData("Rascal Does Not Dream of Santa Claus", "rascal-does-not-dream-of-santa-claus-249", "Rascal does not dream of bunny girl senpai", 2, 0)]
     public void ResolveCanonicalSeriesAndSeason_MapsMultiSeasonAndCours(string title, string slug, string expectedBase, int expectedSeason, int expectedOffset)
     {
         var (baseTitle, season, offset) = AnimeSeasonMapper.ResolveCanonicalSeriesAndSeason(title, slug);
