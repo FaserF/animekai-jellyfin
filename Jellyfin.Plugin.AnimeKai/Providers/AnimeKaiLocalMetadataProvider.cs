@@ -76,7 +76,15 @@ internal static class AnimeKaiNfoReader
         if (itemType == typeof(Episode))
         {
             var nfo = Path.ChangeExtension(itemPath, ".nfo");
-            return !string.IsNullOrWhiteSpace(nfo) && File.Exists(nfo) ? nfo : null;
+            if (!string.IsNullOrWhiteSpace(nfo) && File.Exists(nfo))
+            {
+                return nfo;
+            }
+
+            var baseItemPath = itemPath
+                .Replace(" - [English (Dub)].strm", ".nfo", StringComparison.OrdinalIgnoreCase)
+                .Replace(" - [Japanese (Sub)].strm", ".nfo", StringComparison.OrdinalIgnoreCase);
+            return File.Exists(baseItemPath) ? baseItemPath : null;
         }
 
         return null;

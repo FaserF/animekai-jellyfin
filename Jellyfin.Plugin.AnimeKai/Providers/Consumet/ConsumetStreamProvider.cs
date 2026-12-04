@@ -210,6 +210,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     await ConsumetMetadataEnricher.DownloadArtworkIfMissingAsync(_httpClient, targetShowDir, showPoster, showBanner, _logger, cancellationToken).ConfigureAwait(false);
 
+                    var ep0Watch = info.Episodes.Count > 0 && config.EnableMultiVersionFiles
+                        ? await ConsumetMetadataEnricher.FetchWatchMetadataAsync(
+                            _httpClient,
+                            ConsumetMetadataEnricher.BuildConsumetStrmUrl(info.Episodes[0].Id, baseUrl, provider, config.PublicServerUrl),
+                            baseUrl,
+                            _logger,
+                            cancellationToken).ConfigureAwait(false)
+                        : null;
+                    var hasDub = !string.IsNullOrWhiteSpace(ep0Watch?.DubUrl);
+
                     if (isMovie)
                     {
                         var ep = info.Episodes[0];
@@ -217,7 +227,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         var streamUrl = await ResolveOrReadEpisodeUrlAsync(strmFile, ep.Id, baseUrl, provider, config.PublicServerUrl, cancellationToken).ConfigureAwait(false);
                         if (!string.IsNullOrWhiteSpace(streamUrl))
                         {
-                            await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+                            await ConsumetMetadataEnricher.WriteMultiVersionStrmAsync(targetShowDir, safeTitle, streamUrl, hasDub, cancellationToken).ConfigureAwait(false);
                             Interlocked.Increment(ref totalSynced);
                         }
 
@@ -252,7 +262,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             continue;
                         }
 
-                        await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+                        await ConsumetMetadataEnricher.WriteMultiVersionStrmAsync(writeDir, fileNameBase, streamUrl, hasDub, cancellationToken).ConfigureAwait(false);
 
                         if (enriched != null || !File.Exists(nfoFile))
                         {
@@ -389,10 +399,11 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             MediaStreams = streams
         };
 
+        var explicitDub = strmUrl.Contains("category=dub", StringComparison.OrdinalIgnoreCase);
+        var explicitSub = strmUrl.Contains("category=sub", StringComparison.OrdinalIgnoreCase);
         var sep = strmUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-        var subSource = MakeSource("sub", "Japanese (Sub)", $"{strmUrl}{sep}category=sub", mediaStreams);
         var sources = new List<MediaSourceInfo>();
-        if (hasDub)
+        if (explicitDub)
         {
             var dubStreams = new List<MediaStream>
             {
@@ -400,15 +411,24 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Language = "eng", Title = "English (Dub)", IsDefault = true }
             };
             dubStreams.AddRange(subStreams);
-            var dubSource = MakeSource("dub", "English (Dub)", $"{strmUrl}{sep}category=dub", dubStreams);
-            sources.Add(preferDub ? dubSource : subSource);
-            sources.Add(preferDub ? subSource : dubSource);
-        }
-        else
-        {
-            sources.Add(subSource);
+            sources.Add(MakeSource("dub", "English (Dub)", strmUrl, dubStreams));
+            return sources;
         }
 
+        if (explicitSub || !hasDub)
+        {
+            sources.Add(MakeSource("sub", "Japanese (Sub)", strmUrl, mediaStreams));
+            return sources;
+        }
+
+        var subSource = MakeSource("sub", "Japanese (Sub)", $"{strmUrl}{sep}category=sub", mediaStreams);
+        var dubSource = MakeSource("dub", "English (Dub)", $"{strmUrl}{sep}category=dub", new List<MediaStream>
+        {
+            new() { Type = MediaStreamType.Video, Index = 0, Codec = "h264", Width = 1920, Height = 1080, IsDefault = true },
+            new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Language = "eng", Title = "English (Dub)", IsDefault = true }
+        }.Concat(subStreams).ToList());
+        sources.Add(preferDub ? dubSource : subSource);
+        sources.Add(preferDub ? subSource : dubSource);
         return sources;
     }
 
@@ -461,22 +481,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
     internal static string RewriteToSeekableMkvUrl(string streamUrl, string? publicServerUrl)
     {
-        if (string.IsNullOrWhiteSpace(publicServerUrl) || string.IsNullOrWhiteSpace(streamUrl))
-        {
-            return streamUrl;
-        }
-
-        var match = System.Text.RegularExpressions.Regex.Match(
-            streamUrl,
-            @"^https?://[^/]+/anime/([^/]+)/stream/([^/]+)/master\.m3u8",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!match.Success)
-        {
-            return streamUrl;
-        }
-
-        var baseUrl = publicServerUrl.Trim().TrimEnd('/');
-        return $"{baseUrl}/AnimeKai/Stream/consumet/{match.Groups[1].Value}/{match.Groups[2].Value}.mkv";
+        if (string.IsNullOrWhiteSpace(publicServerUrl) || string.IsNullOrWhiteSpace(streamUrl)) return streamUrl;
+        var match = System.Text.RegularExpressions.Regex.Match(streamUrl, @"^https?://[^/]+/anime/([^/]+)/stream/([^/]+)/master\.m3u8", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success ? $"{publicServerUrl.Trim().TrimEnd('/')}/AnimeKai/Stream/consumet/{match.Groups[1].Value}/{match.Groups[2].Value}.mkv" : streamUrl;
     }
 
     private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
@@ -547,12 +554,14 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         CancellationToken cancellationToken)
     {
         string? streamUrl = null;
-        if (File.Exists(strmFile))
+        var dubCandidate = strmFile.Replace(".strm", " - [English (Dub)].strm", StringComparison.OrdinalIgnoreCase);
+        var readTarget = File.Exists(strmFile) ? strmFile : (File.Exists(dubCandidate) ? dubCandidate : null);
+        if (readTarget != null)
         {
-            var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
+            var existingUrl = (await File.ReadAllTextAsync(readTarget, cancellationToken).ConfigureAwait(false)).Trim();
             if (!string.IsNullOrWhiteSpace(existingUrl))
             {
-                streamUrl = existingUrl;
+                streamUrl = System.Text.RegularExpressions.Regex.Replace(existingUrl, @"[?&]category=(?:sub|dub)$", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             }
         }
 

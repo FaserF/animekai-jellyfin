@@ -494,6 +494,35 @@ internal static class ConsumetMetadataEnricher
         }
     }
 
+    internal static string BuildConsumetStrmUrl(string episodeId, string baseUrl, string provider, string? publicServerUrl)
+    {
+        var publicBase = !string.IsNullOrWhiteSpace(publicServerUrl) ? publicServerUrl.TrimEnd('/') : string.Empty;
+        return !string.IsNullOrWhiteSpace(publicBase)
+            ? $"{publicBase}/AnimeKai/Stream/consumet/{Uri.EscapeDataString(provider)}/{Uri.EscapeDataString(episodeId)}.mkv"
+            : $"{baseUrl.TrimEnd('/')}/anime/{Uri.EscapeDataString(provider)}/stream/{Uri.EscapeDataString(episodeId)}/master.m3u8";
+    }
+
+    internal static async Task WriteMultiVersionStrmAsync(string dir, string baseName, string baseStreamUrl, bool hasDub, CancellationToken ct)
+    {
+        var single = Path.Combine(dir, $"{baseName}.strm");
+        if (!hasDub)
+        {
+            await Jellyfin.Plugin.AnimeKai.Services.AnimeStorageLinker.WriteIfChangedAsync(single, baseStreamUrl, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var cleanBase = Regex.Replace(baseStreamUrl, @"[?&]category=(?:sub|dub)$", string.Empty, RegexOptions.IgnoreCase);
+        var sep = cleanBase.Contains('?', StringComparison.Ordinal) ? "&" : "?";
+        var dubFile = Path.Combine(dir, $"{baseName} - [English (Dub)].strm");
+        var subFile = Path.Combine(dir, $"{baseName} - [Japanese (Sub)].strm");
+        await Jellyfin.Plugin.AnimeKai.Services.AnimeStorageLinker.WriteIfChangedAsync(dubFile, $"{cleanBase}{sep}category=dub", ct).ConfigureAwait(false);
+        await Jellyfin.Plugin.AnimeKai.Services.AnimeStorageLinker.WriteIfChangedAsync(subFile, $"{cleanBase}{sep}category=sub", ct).ConfigureAwait(false);
+        if (File.Exists(single))
+        {
+            File.Delete(single);
+        }
+    }
+
     internal static string MapSubtitleLanguage(string label)
     {
         var l = label.ToLowerInvariant();
