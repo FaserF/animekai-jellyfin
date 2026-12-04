@@ -343,6 +343,21 @@
                             <input id="txtArrDownloadPath" type="text" is="emby-input" placeholder="/data/downloads/complete/animekai" />
                         </div>
                     </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Movies &amp; TV Streaming (Zero-Torrent / Encrypted)</h2>
+                        <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input id="chkEnableMoviesProvider" type="checkbox" is="emby-checkbox" /><span>Enable Non-Anime Movies Provider</span></label></div>
+                        <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input id="chkEnableTvProvider" type="checkbox" is="emby-checkbox" /><span>Enable Non-Anime TV Shows Provider</span></label></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtMovieProvidersPriority">Provider Priority (Comma-separated)</label><input id="txtMovieProvidersPriority" type="text" is="emby-input" placeholder="flixhq,sflix,himovies,goku,dramacool" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtMoviesStoragePath">Movies Storage Root</label><input id="txtMoviesStoragePath" type="text" is="emby-input" placeholder="/data/streams/movies" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtTvStoragePath">TV Shows Storage Root</label><input id="txtTvStoragePath" type="text" is="emby-input" placeholder="/data/streams/tv" /></div>
+                        <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input id="chkEnableTrendingMovies" type="checkbox" is="emby-checkbox" /><span>Auto-Provision Trending Movies</span></label></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtTrendingMoviesLimit">Trending Movies Limit</label><input id="txtTrendingMoviesLimit" type="number" is="emby-input" min="1" max="50" /></div>
+                        <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input id="chkEnableTrendingTv" type="checkbox" is="emby-checkbox" /><span>Auto-Provision Trending TV Shows</span></label></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtTrendingTvLimit">Trending TV Limit</label><input id="txtTrendingTvLimit" type="number" is="emby-input" min="1" max="50" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetProxyApiKey">Consumet Proxy API Key (X-Proxy-Api-Key)</label><input id="txtConsumetProxyApiKey" type="password" is="emby-input" placeholder="Shared secret from Infisical" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtStreamSigningSecret">Stream HMAC Signing Secret</label><input id="txtStreamSigningSecret" type="password" is="emby-input" placeholder="HMAC-SHA256 secret for .strm URLs" /></div>
+                    </div>
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
@@ -433,6 +448,19 @@
                     page.querySelector("#txtArrApiKey").value = config.ArrApiKey || "";
                     page.querySelector("#selectArrFulfillmentMode").value = config.ArrFulfillmentMode || "Strm";
                     page.querySelector("#txtArrDownloadPath").value = config.ArrDownloadPath || "";
+
+                    // Movies & TV + Security
+                    page.querySelector("#chkEnableMoviesProvider").checked = !!config.EnableMoviesProvider;
+                    page.querySelector("#chkEnableTvProvider").checked = !!config.EnableTvProvider;
+                    page.querySelector("#txtMovieProvidersPriority").value = config.MovieProvidersPriority || "flixhq,sflix,himovies,goku,dramacool";
+                    page.querySelector("#txtMoviesStoragePath").value = config.MoviesStoragePath || "/data/streams/movies";
+                    page.querySelector("#txtTvStoragePath").value = config.TvStoragePath || "/data/streams/tv";
+                    page.querySelector("#chkEnableTrendingMovies").checked = !!config.EnableTrendingMovies;
+                    page.querySelector("#txtTrendingMoviesLimit").value = config.TrendingMoviesLimit || 10;
+                    page.querySelector("#chkEnableTrendingTv").checked = !!config.EnableTrendingTv;
+                    page.querySelector("#txtTrendingTvLimit").value = config.TrendingTvLimit || 10;
+                    page.querySelector("#txtConsumetProxyApiKey").value = config.ConsumetProxyApiKey || "";
+                    page.querySelector("#txtStreamSigningSecret").value = config.StreamSigningSecret || "";
 
                     toggleSection("chkEnableRezero", "sectionRezeroSettings");
                     toggleSection("chkEnableOnePace", "sectionOnePaceSettings");
@@ -568,6 +596,19 @@
                         config.ArrApiKey = page.querySelector("#txtArrApiKey").value.trim();
                         config.ArrFulfillmentMode = page.querySelector("#selectArrFulfillmentMode").value;
                         config.ArrDownloadPath = page.querySelector("#txtArrDownloadPath").value.trim();
+
+                        // Movies & TV + Security
+                        config.EnableMoviesProvider = page.querySelector("#chkEnableMoviesProvider").checked;
+                        config.EnableTvProvider = page.querySelector("#chkEnableTvProvider").checked;
+                        config.MovieProvidersPriority = page.querySelector("#txtMovieProvidersPriority").value.trim() || "flixhq,sflix,himovies,goku,dramacool";
+                        config.MoviesStoragePath = page.querySelector("#txtMoviesStoragePath").value.trim() || "/data/streams/movies";
+                        config.TvStoragePath = page.querySelector("#txtTvStoragePath").value.trim() || "/data/streams/tv";
+                        config.EnableTrendingMovies = page.querySelector("#chkEnableTrendingMovies").checked;
+                        config.TrendingMoviesLimit = parseInt(page.querySelector("#txtTrendingMoviesLimit").value, 10) || 10;
+                        config.EnableTrendingTv = page.querySelector("#chkEnableTrendingTv").checked;
+                        config.TrendingTvLimit = parseInt(page.querySelector("#txtTrendingTvLimit").value, 10) || 10;
+                        config.ConsumetProxyApiKey = page.querySelector("#txtConsumetProxyApiKey").value.trim();
+                        config.StreamSigningSecret = page.querySelector("#txtStreamSigningSecret").value.trim();
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);

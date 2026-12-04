@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.AnimeKai.Configuration;
 using Jellyfin.Plugin.AnimeKai.Providers;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
@@ -24,6 +25,7 @@ public class AnimeSyncService : IAnimeSyncService
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSegmentManager? _mediaSegmentManager;
     private readonly IEnumerable<IMediaSegmentProvider>? _segmentProviders;
+    private readonly IMediaSourceManager? _mediaSourceManager;
     private readonly ILogger<AnimeSyncService> _logger;
 
     /// <summary>
@@ -34,13 +36,15 @@ public class AnimeSyncService : IAnimeSyncService
         ILibraryManager libraryManager,
         ILogger<AnimeSyncService> logger,
         IMediaSegmentManager? mediaSegmentManager = null,
-        IEnumerable<IMediaSegmentProvider>? segmentProviders = null)
+        IEnumerable<IMediaSegmentProvider>? segmentProviders = null,
+        IMediaSourceManager? mediaSourceManager = null)
     {
         _providers = providers;
         _libraryManager = libraryManager;
         _logger = logger;
         _mediaSegmentManager = mediaSegmentManager;
         _segmentProviders = segmentProviders;
+        _mediaSourceManager = mediaSourceManager;
     }
 
     /// <inheritdoc />
@@ -133,6 +137,31 @@ public class AnimeSyncService : IAnimeSyncService
         }
 
         await AnimeKaiNfoReader.SyncNfoMetadataToLibraryAsync(_libraryManager, storageRoot, _logger, cancellationToken).ConfigureAwait(false);
+
+        if (_mediaSourceManager != null)
+        {
+            var unprobedMovies = _libraryManager.GetItemList(new MediaBrowser.Controller.Entities.InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Movie },
+                IsVirtualItem = false
+            }).OfType<Movie>()
+              .Where(m => AnimeKaiNfoReader.IsAnimeKaiPath(m.Path) &&
+                          m.GetMediaStreams().All(s => s.Type != MediaBrowser.Model.Entities.MediaStreamType.Video))
+              .ToList();
+
+            foreach (var movie in unprobedMovies)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await _mediaSourceManager.GetPlaybackMediaSources(movie, null, true, false, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Could not auto-probe AnimeKai movie {Movie}", movie.Name);
+                }
+            }
+        }
 
         if (_mediaSegmentManager != null)
         {

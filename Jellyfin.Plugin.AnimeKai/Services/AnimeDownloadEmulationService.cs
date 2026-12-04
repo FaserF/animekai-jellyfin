@@ -7,7 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Jellyfin.Plugin.AnimeKai.Configuration;
+using Jellyfin.Plugin.AnimeKai.Providers;
 using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
+using Jellyfin.Plugin.AnimeKai.Providers.Movies;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
 
@@ -31,9 +33,12 @@ internal sealed class EmulatedNzbJob
 /// </summary>
 public class AnimeDownloadEmulationService
 {
+    private static readonly object SubscribedShowsLock = new();
     private readonly ConcurrentDictionary<string, EmulatedNzbJob> _jobs = new();
     private readonly IAnimeSyncService _syncService;
     private readonly ILibraryManager _libraryManager;
+    private readonly ILibraryMonitor? _libraryMonitor;
+    private readonly IEnumerable<IAnimeStreamProvider>? _providers;
     private readonly ILogger<AnimeDownloadEmulationService> _logger;
 
     /// <summary>
@@ -42,11 +47,15 @@ public class AnimeDownloadEmulationService
     public AnimeDownloadEmulationService(
         IAnimeSyncService syncService,
         ILibraryManager libraryManager,
-        ILogger<AnimeDownloadEmulationService> logger)
+        ILogger<AnimeDownloadEmulationService> logger,
+        IEnumerable<IAnimeStreamProvider>? providers = null,
+        ILibraryMonitor? libraryMonitor = null)
     {
         _syncService = syncService;
         _libraryManager = libraryManager;
         _logger = logger;
+        _providers = providers;
+        _libraryMonitor = libraryMonitor;
     }
 
     /// <summary>
@@ -159,8 +168,8 @@ public class AnimeDownloadEmulationService
                 {
                     new { name = "animekai", dir = completeDir },
                     new { name = "anime", dir = completeDir },
-                    new { name = "tv", dir = completeDir },
-                    new { name = "movies", dir = completeDir }
+                    new { name = "tv", dir = string.IsNullOrWhiteSpace(config.TvStoragePath) ? "/data/streams/tv" : config.TvStoragePath },
+                    new { name = "movies", dir = string.IsNullOrWhiteSpace(config.MoviesStoragePath) ? "/data/streams/movies" : config.MoviesStoragePath }
                 }
             }
         };
@@ -173,6 +182,42 @@ public class AnimeDownloadEmulationService
             if (payload == null)
             {
                 job.Status = "Failed";
+                job.CompletedUtc = DateTime.UtcNow;
+                return;
+            }
+
+            if (string.Equals(payload.Source, "moviestv", StringComparison.OrdinalIgnoreCase))
+            {
+                var streamUrl = MovieTvStreamProvider.BuildSignedStreamUrl(config, payload.Provider, payload.EpisodeId, payload.ShowSlug);
+                var safeTitle = Sanitize(payload.ShowTitle);
+                string targetDir;
+                string strmFile;
+                if (payload.IsMovie)
+                {
+                    var moviesRoot = string.IsNullOrWhiteSpace(config.MoviesStoragePath) ? "/data/streams/movies" : config.MoviesStoragePath;
+                    targetDir = Path.Combine(moviesRoot, safeTitle);
+                    Directory.CreateDirectory(targetDir);
+                    strmFile = Path.Combine(targetDir, $"{safeTitle}.strm");
+                    var nfoPath = Path.Combine(targetDir, $"{safeTitle}.nfo");
+                    if (!File.Exists(nfoPath))
+                    {
+                        var nfo = $"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<movie>\n  <title>{System.Security.SecurityElement.Escape(payload.ShowTitle)}</title>\n</movie>\n";
+                        await File.WriteAllTextAsync(nfoPath, nfo, CancellationToken.None).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    var tvRoot = string.IsNullOrWhiteSpace(config.TvStoragePath) ? "/data/streams/tv" : config.TvStoragePath;
+                    var showDir = Path.Combine(tvRoot, safeTitle);
+                    targetDir = Path.Combine(showDir, $"Season {payload.Season:D2}");
+                    Directory.CreateDirectory(targetDir);
+                    strmFile = Path.Combine(targetDir, $"{safeTitle} - S{payload.Season:D2}E{payload.Episode:D2}.strm");
+                }
+
+                await File.WriteAllTextAsync(strmFile, streamUrl, CancellationToken.None).ConfigureAwait(false);
+                TriggerTargetedScan(targetDir);
+                job.StoragePath = targetDir;
+                job.Status = "Completed";
                 job.CompletedUtc = DateTime.UtcNow;
                 return;
             }
@@ -204,23 +249,43 @@ public class AnimeDownloadEmulationService
             }
 
             // Default "Strm" mode: subscribe show in Consumet and sync directly into /data/animekai/
-            var existing = (config.ConsumetSubscribedShows ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
-
-            if (!existing.Contains(payload.ShowSlug, StringComparer.OrdinalIgnoreCase))
+            lock (SubscribedShowsLock)
             {
-                existing.Add(payload.ShowSlug);
-                if (Plugin.Instance != null)
+                var currentShows = Plugin.Instance?.Configuration.ConsumetSubscribedShows ?? config.ConsumetSubscribedShows ?? string.Empty;
+                var existing = currentShows
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToList();
+
+                if (!existing.Contains(payload.ShowSlug, StringComparer.OrdinalIgnoreCase))
                 {
-                    Plugin.Instance.Configuration.EnableConsumet = true;
-                    Plugin.Instance.Configuration.ConsumetSubscribedShows = string.Join(",", existing);
-                    Plugin.Instance.SaveConfiguration();
+                    existing.Add(payload.ShowSlug);
+                    if (Plugin.Instance != null)
+                    {
+                        Plugin.Instance.Configuration.EnableConsumet = true;
+                        Plugin.Instance.Configuration.ConsumetSubscribedShows = string.Join(",", existing);
+                        Plugin.Instance.SaveConfiguration();
+                    }
                 }
             }
 
-            await _syncService.SyncAllAsync("consumet", CancellationToken.None).ConfigureAwait(false);
             var storageRoot = !string.IsNullOrWhiteSpace(config.DedicatedStoragePath) ? config.DedicatedStoragePath : "/data/animekai";
+            var consumetProvider = _providers?.FirstOrDefault(p => string.Equals(p.ProviderId, "consumet", StringComparison.OrdinalIgnoreCase));
+            if (consumetProvider != null && !string.IsNullOrWhiteSpace(payload.ShowSlug))
+            {
+                var singleConfig = config.Clone();
+                singleConfig.EnableConsumet = true;
+                singleConfig.EnableConsumetTrending = false;
+                singleConfig.ConsumetSubscribedShows = payload.ShowSlug;
+                await consumetProvider.SyncEpisodesAsync(new SyncContext(singleConfig, storageRoot, config.EnableSymlink), null, CancellationToken.None).ConfigureAwait(false);
+                var scanRoot = payload.IsMovie
+                    ? AnimeStorageLinker.ResolveMoviesStorageRoot(storageRoot)
+                    : AnimeStorageLinker.ResolveTvStorageRoot(storageRoot);
+                TriggerTargetedScan(Path.Combine(scanRoot, Sanitize(payload.ShowTitle)));
+            }
+            else
+            {
+                await _syncService.SyncAllAsync("consumet", CancellationToken.None).ConfigureAwait(false);
+            }
             var typedRoot = payload.IsMovie
                 ? AnimeStorageLinker.ResolveMoviesStorageRoot(storageRoot)
                 : AnimeStorageLinker.ResolveTvStorageRoot(storageRoot);
@@ -233,6 +298,18 @@ public class AnimeDownloadEmulationService
             _logger.LogWarning(ex, "AnimeKai *Arr download emulation failed for {Job}", job.Name);
             job.Status = "Failed";
             job.CompletedUtc = DateTime.UtcNow;
+        }
+    }
+
+    private void TriggerTargetedScan(string targetPath)
+    {
+        if (_libraryMonitor != null)
+        {
+            _libraryMonitor.ReportFileSystemChanged(targetPath);
+        }
+        else
+        {
+            _ = _libraryManager.ValidateMediaLibrary(new Progress<double>(), CancellationToken.None);
         }
     }
 

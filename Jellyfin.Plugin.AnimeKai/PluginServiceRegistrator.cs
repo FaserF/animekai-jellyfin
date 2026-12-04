@@ -4,6 +4,7 @@ using Jellyfin.Plugin.AnimeKai.Api;
 using Jellyfin.Plugin.AnimeKai.Providers;
 using Jellyfin.Plugin.AnimeKai.Providers.BleachKai;
 using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
+using Jellyfin.Plugin.AnimeKai.Providers.Movies;
 using Jellyfin.Plugin.AnimeKai.Providers.NarutoKai;
 using Jellyfin.Plugin.AnimeKai.Providers.OnePace;
 using Jellyfin.Plugin.AnimeKai.Providers.Rezero;
@@ -50,6 +51,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (ConsumetGateway)");
         });
 
+        serviceCollection.AddHttpClient<MovieTvConsumetClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (MovieTvGateway)");
+        });
+
         serviceCollection.AddHttpClient<NarutoKaiStreamProvider>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
@@ -68,6 +75,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IAnimeStreamProvider, NarutoKaiStreamProvider>();
         serviceCollection.AddSingleton<IAnimeStreamProvider, BleachKaiStreamProvider>();
         serviceCollection.AddSingleton<IAnimeStreamProvider, ConsumetStreamProvider>();
+        serviceCollection.AddSingleton<IAnimeStreamProvider, MovieTvStreamProvider>();
 
         // Register Services
         serviceCollection.AddHttpClient<AniSkipService>(client =>

@@ -1,45 +1,14 @@
 const express = require('express');
-const dns = require('dns');
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
-
-const publicDns = new dns.Resolver();
-publicDns.setServers(['1.1.1.1', '8.8.8.8']);
-const dnsCache = new Map();
-
-function fallbackLookup(hostname, options, callback) {
-    if (typeof options === 'function') {
-        callback = options;
-        options = {};
-    }
-    const wantAll = Boolean(options && options.all);
-    dns.lookup(hostname, options, (err, address, family) => {
-        const blocked = wantAll
-            ? (!err && Array.isArray(address) && address.every(a => a.address === '0.0.0.0' || a.address === '::'))
-            : (!err && (address === '0.0.0.0' || address === '::'));
-        if (!err && !blocked) return callback(null, address, family);
-
-        const cached = dnsCache.get(hostname);
-        if (cached && Date.now() - cached.ts < 300000) {
-            return wantAll ? callback(null, [{ address: cached.ip, family: 4 }]) : callback(null, cached.ip, 4);
-        }
-        publicDns.resolve4(hostname, (rErr, addrs) => {
-            if (!rErr && addrs && addrs.length > 0) {
-                const ip = addrs[0];
-                dnsCache.set(hostname, { ip, ts: Date.now() });
-                return wantAll ? callback(null, [{ address: ip, family: 4 }]) : callback(null, ip, 4);
-            }
-            return callback(err || rErr);
-        });
-    });
-}
-
-const httpAgent = new http.Agent({ keepAlive: true, lookup: fallbackLookup });
-const httpsAgent = new https.Agent({ keepAlive: true, lookup: fallbackLookup });
+const { httpAgent, httpsAgent, authMiddleware } = require('./security');
+const createMoviesRouter = require('./moviesRoutes');
 
 const app = express();
+app.use(authMiddleware);
 const PORT = process.env.PORT || 3000;
+app.use('/movies', createMoviesRouter(PORT));
 
 // Caches
 const episodeCache = new Map();
@@ -96,7 +65,7 @@ for (let v = 1; v <= 36; v++) {
     BLEACH_KAI_MAP[v] = { anime: 'bleach-1369', epNum: epNum };
 }
 
-function fetchUrl(targetUrl, headers = {}) {
+function fetchUrl(targetUrl, headers = {}, retriesLeft = 2) {
     return new Promise((resolve, reject) => {
         const u = new URL(targetUrl);
         const client = u.protocol === 'https:' ? https : http;
@@ -109,16 +78,24 @@ function fetchUrl(targetUrl, headers = {}) {
         }, (res) => {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 const nextUrl = new URL(res.headers.location, targetUrl).toString();
-                return resolve(fetchUrl(nextUrl, headers));
+                return resolve(fetchUrl(nextUrl, headers, retriesLeft));
             }
             let data = [];
             res.on('data', chunk => data.push(chunk));
-            res.on('end', () => resolve({
-                status: res.statusCode,
-                headers: res.headers,
-                body: Buffer.concat(data).toString('utf-8'),
-                buffer: Buffer.concat(data)
-            }));
+            res.on('end', () => {
+                if (res.statusCode === 429 && retriesLeft > 0) {
+                    const retrySec = Math.min(15, Math.max(2, parseInt(res.headers['retry-after'] || '5', 10) || 5));
+                    return setTimeout(() => {
+                        fetchUrl(targetUrl, headers, retriesLeft - 1).then(resolve, reject);
+                    }, retrySec * 1000);
+                }
+                resolve({
+                    status: res.statusCode,
+                    headers: res.headers,
+                    body: Buffer.concat(data).toString('utf-8'),
+                    buffer: Buffer.concat(data)
+                });
+            });
         });
         req.on('error', reject);
     });
@@ -144,7 +121,7 @@ async function getAnimeInfo(animeId) {
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
                 await new Promise(r => setTimeout(r, attempt === 0 ? 250 : 800 * attempt));
-                const resp = await fetchUrl(`https://hianime.at/api/theme/episode/list/${rawId}`);
+                const resp = await fetchUrl(`https://hianime.fm/api/theme/episode/list/${rawId}`);
                 listData = JSON.parse(resp.body);
                 break;
             } catch (e) {
@@ -199,7 +176,7 @@ async function resolveEpisodeStream(episodeId, category = 'sub') {
         return existing;
     }
 
-    const srvData = JSON.parse((await fetchUrl(`https://hianime.at/api/theme/episode/servers?episodeId=${episodeId}`)).body);
+    const srvData = JSON.parse((await fetchUrl(`https://hianime.fm/api/theme/episode/servers?episodeId=${episodeId}`)).body);
     const srvHtml = srvData.html || '';
     const hasDub = /data-type="dub"/i.test(srvHtml);
 
@@ -226,7 +203,7 @@ async function resolveEpisodeStream(episodeId, category = 'sub') {
     for (const h of hashes) {
         try {
             const candidateEmbed = Buffer.from(h, 'base64').toString('utf-8');
-            const embedRes = await fetchUrl(candidateEmbed, { 'Referer': 'https://hianime.at/' });
+            const embedRes = await fetchUrl(candidateEmbed, { 'Referer': 'https://hianime.fm/' });
             const blobMatch = embedRes.body.match(/window\.__P\s*=\s*"([^"]+)"/);
             if (!blobMatch) continue;
             const parsed = JSON.parse(deobfuscate(blobMatch[1]));
@@ -283,7 +260,7 @@ app.get('/health', (req, res) => {
 app.get('/anime/:provider/search/:query', async (req, res) => {
     const { query } = req.params;
     try {
-        const html = (await fetchUrl(`https://hianime.at/search?keyword=${encodeURIComponent(query)}`)).body;
+        const html = (await fetchUrl(`https://hianime.fm/search?keyword=${encodeURIComponent(query)}`)).body;
         const shows = [];
         const regex = /<h3 class="film-name">\s*<a href="[^"]*\/([^"\/]+)"\s*title="([^"]+)"/g;
         let match;
@@ -447,7 +424,7 @@ app.get('/anime/:provider/trending', async (req, res) => {
     }
 
     try {
-        const resp = await fetchUrl(`https://hianime.at/${targetPath}`);
+        const resp = await fetchUrl(`https://hianime.fm/${targetPath}`);
         const html = resp.body || '';
         const slugs = [];
         const seen = new Set();
@@ -518,23 +495,35 @@ app.get('/anime/:provider/stream/:episodeId/seg_:id.ts', async (req, res) => {
 
         const u = new URL(segUrl);
         const client = u.protocol === 'https:' ? https : http;
-        const upstreamReq = client.get(segUrl, {
-            agent: u.protocol === 'https:' ? httpsAgent : httpAgent,
-            headers: {
-                'Referer': entry.referer,
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-            }
-        }, (upstreamRes) => {
-            res.writeHead(upstreamRes.statusCode, {
-                'Content-Type': 'video/mp2t',
-                'Access-Control-Allow-Origin': '*',
-                'Cache-Control': 'public, max-age=3600'
+        const pipeSegment = (retriesLeft) => {
+            const upstreamReq = client.get(segUrl, {
+                agent: u.protocol === 'https:' ? httpsAgent : httpAgent,
+                timeout: 15000,
+                headers: {
+                    'Referer': entry.referer,
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+                }
+            }, (upstreamRes) => {
+                if (upstreamRes.statusCode >= 500 && retriesLeft > 0 && !res.headersSent) {
+                    upstreamRes.resume();
+                    return setTimeout(() => pipeSegment(retriesLeft - 1), 400);
+                }
+                res.writeHead(upstreamRes.statusCode, {
+                    'Content-Type': 'video/mp2t',
+                    'Access-Control-Allow-Origin': '*',
+                    'Cache-Control': 'public, max-age=3600'
+                });
+                upstreamRes.pipe(res);
             });
-            upstreamRes.pipe(res);
-        });
-        upstreamReq.on('error', (e) => {
-            if (!res.headersSent) res.status(502).send(e.message);
-        });
+            upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('Segment timeout')));
+            upstreamReq.on('error', (e) => {
+                if (retriesLeft > 0 && !res.headersSent) {
+                    return setTimeout(() => pipeSegment(retriesLeft - 1), 400);
+                }
+                if (!res.headersSent) res.status(502).send(e.message);
+            });
+        };
+        pipeSegment(1);
     } catch (err) {
         if (!res.headersSent) res.status(500).send(err.message);
     }

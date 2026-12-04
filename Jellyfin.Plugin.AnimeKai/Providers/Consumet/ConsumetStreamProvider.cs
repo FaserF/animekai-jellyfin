@@ -142,10 +142,41 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var resolvedTvRoot = string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
                         ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
                         : targetBaseDir;
-                    static string ResolveShowDir(string tvRoot, string title) =>
-                        Directory.Exists(Path.Combine("/data/tv", title)) ? Path.Combine("/data/tv", title) : Path.Combine(tvRoot, title);
+                    static string ResolveShowDir(string tvRoot, string title)
+                    {
+                        var exactTv = Path.Combine("/data/tv", title);
+                        if (Directory.Exists(exactTv)) return exactTv;
+                        var exactRoot = Path.Combine(tvRoot, title);
+                        if (Directory.Exists(exactRoot)) return exactRoot;
+                        var norm = new string(title.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                        foreach (var root in new[] { "/data/tv", tvRoot })
+                        {
+                            if (!Directory.Exists(root)) continue;
+                            foreach (var dir in Directory.EnumerateDirectories(root))
+                            {
+                                var nameNoYear = System.Text.RegularExpressions.Regex.Replace(Path.GetFileName(dir), @"\s*\(\d{4}\)\s*$", string.Empty);
+                                if (new string(nameNoYear.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant() == norm) return dir;
+                            }
+                        }
+                        return exactRoot;
+                    }
                     var probeTvDir = ResolveShowDir(resolvedTvRoot, safeTitle);
-                    var probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
+                    static string ResolveMovieDir(string moviesRoot, string title)
+                    {
+                        var exact = Path.Combine(moviesRoot, title);
+                        if (Directory.Exists(exact) || !Directory.Exists(moviesRoot)) return exact;
+                        var norm = new string(title.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                        foreach (var dir in Directory.EnumerateDirectories(moviesRoot))
+                        {
+                            var name = Path.GetFileName(dir);
+                            var nameNoYear = System.Text.RegularExpressions.Regex.Replace(name, @"\s*\(\d{4}\)\s*$", string.Empty);
+                            var dirNorm = new string(nameNoYear.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                            if (dirNorm == norm) return dir;
+                        }
+                        return exact;
+                    }
+                    var moviesRoot = AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot);
+                    var probeMovieDir = ResolveMovieDir(moviesRoot, safeTitle);
 
                     static bool CheckNeedsEnrich(string tvDir, string movieDir)
                     {
@@ -190,7 +221,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         isDynamicSpecial = dynSpecial;
                         safeTitle = Sanitize(showTitle);
                         probeTvDir = ResolveShowDir(resolvedTvRoot, safeTitle);
-                        probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
+                        probeMovieDir = ResolveMovieDir(moviesRoot, safeTitle);
                         needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir);
                     }
 

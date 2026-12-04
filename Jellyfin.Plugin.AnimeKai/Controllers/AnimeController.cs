@@ -439,14 +439,29 @@ public class AnimeController : ControllerBase
             return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
         }
 
+        var remuxTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None);
+        try
+        {
+            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(8), cancellationToken)).ConfigureAwait(false);
+            if (completed == remuxTask)
+            {
+                var readyPath = await remuxTask.ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
+                {
+                    return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(499);
+        }
+
         if (HttpMethods.IsHead(Request.Method))
         {
             Response.ContentType = "video/x-matroska";
             return Ok();
         }
-
-        // Kick off background cache remux for future seeks, while immediately streaming live MKV so playback starts in <2s
-        _ = Task.Run(() => MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None));
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";

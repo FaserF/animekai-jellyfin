@@ -412,6 +412,69 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string ArrDownloadPath { get; set; } = string.Empty;
 
+    // ==========================================
+    // Movies & TV Streaming Gateway (Non-Anime, Zero-Torrent)
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets a value indicating whether non-anime Movie streaming is enabled.
+    /// </summary>
+    public bool EnableMoviesProvider { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether non-anime TV Show streaming is enabled.
+    /// </summary>
+    public bool EnableTvProvider { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the comma-separated priority list of Movie/TV providers in consumet-proxy.
+    /// </summary>
+    public string MovieProvidersPriority { get; set; } = "flixhq,sflix,himovies,goku,dramacool";
+
+    /// <summary>
+    /// Gets or sets the dedicated storage root for Movie .strm and .nfo files.
+    /// </summary>
+    public string MoviesStoragePath { get; set; } = "/data/streams/movies";
+
+    /// <summary>
+    /// Gets or sets the dedicated storage root for TV Show .strm and .nfo files.
+    /// </summary>
+    public string TvStoragePath { get; set; } = "/data/streams/tv";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether Trending Movies are automatically provisioned.
+    /// </summary>
+    public bool EnableTrendingMovies { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether Trending TV Shows are automatically provisioned.
+    /// </summary>
+    public bool EnableTrendingTv { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the maximum number of Trending Movies to auto-provision.
+    /// </summary>
+    public int TrendingMoviesLimit { get; set; } = 10;
+
+    /// <summary>
+    /// Gets or sets the maximum number of Trending TV Shows to auto-provision.
+    /// </summary>
+    public int TrendingTvLimit { get; set; } = 10;
+
+    // ==========================================
+    // Security & Encryption (TLS / HMAC / Proxy Auth)
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets the shared API key sent via X-Proxy-Api-Key to consumet-proxy.
+    /// </summary>
+    public string ConsumetProxyApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the HMAC-SHA256 secret used to sign /AnimeKai/Stream and /MovieTv/Stream URLs.
+    /// </summary>
+    public string StreamSigningSecret { get; set; } = string.Empty;
+
     /// <summary>
     /// Clones this configuration.
     /// </summary>

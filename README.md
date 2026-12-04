@@ -174,6 +174,19 @@ services:
 
 ---
 
+## 🎬 Non-Anime Movies & TV Streaming (Zero-Torrent & Encrypted)
+
+The plugin integrates non-torrent Movie and TV Show streaming alongside AnimeKai with full Radarr/Sonarr/Seerr and Auto-Trending parity:
+- **Providers (`consumet-proxy`)**: Supports `@consumet/extensions` `MOVIES` (`flixhq`, `sflix`, `himovies`, `goku`, `dramacool`), Stremio `cinemeta` metadata/trending fallback, and extensible Tier-2 FMHY HTTPS/HLS extractors (`consumet-proxy/fmhyExtractors.js`). Torrent and magnet links are strictly blocked.
+- **Encrypted & Authenticated Transport (`consumet-proxy/security.js`)**:
+  - **DNS-over-HTTPS (DoH)**: Resolves upstream hostnames over TLS (`cloudflare-dns.com` / `dns.google`) when container DNS is unavailable.
+  - **HTTPS-Only Enforcement**: Rejects non-HTTPS external stream and subtitle URLs.
+  - **API Key & HMAC-SHA256 Signing**: Protects `consumet-proxy` via `X-Proxy-Api-Key` (`ConsumetProxyApiKey`) and `/MovieTv/Stream` `.strm` URLs via expiring HMAC-SHA256 signatures (`StreamSigningSecret`).
+- **Separate Library Roots & Trending**: Provisions `.strm` and `.nfo` files into `/data/streams/movies` and `/data/streams/tv` with independent `EnableTrendingMovies` and `EnableTrendingTv` toggles.
+- **Radarr / Sonarr / Seerr**: Newznab exposes `2040` (`Movies/HD`) and `5040` (`TV/HD`), and SABnzbd emulation routes grabbed non-anime releases into `MoviesStoragePath` / `TvStoragePath`.
+
+---
+
 ## 📡 REST API & Backward Compatibility
 
 The plugin exposes full REST endpoints under `/AnimeKai/*` and maintains 100% backward compatibility with legacy `/Rezero/*` callers:

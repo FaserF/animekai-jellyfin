@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -11,6 +12,7 @@ using System.Web;
 using System.Xml.Linq;
 using Jellyfin.Plugin.AnimeKai.Configuration;
 using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
+using Jellyfin.Plugin.AnimeKai.Providers.Movies;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.AnimeKai.Services;
@@ -20,16 +22,25 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 /// </summary>
 public class NewznabIndexerService
 {
+    private static readonly ConcurrentDictionary<string, string> ExternalTitleCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> ExternalYearCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, List<ConsumetSearchItem> Items)> SearchCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, ConsumetAnimeInfo Info)> InfoCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly HttpClient _httpClient;
+    private readonly MovieTvConsumetClient? _movieTvClient;
     private readonly ILogger<NewznabIndexerService> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NewznabIndexerService"/> class.
     /// </summary>
-    public NewznabIndexerService(HttpClient httpClient, ILogger<NewznabIndexerService> logger)
+    public NewznabIndexerService(
+        HttpClient httpClient,
+        ILogger<NewznabIndexerService> logger,
+        MovieTvConsumetClient? movieTvClient = null)
     {
         _httpClient = httpClient;
         _logger = logger;
+        _movieTvClient = movieTvClient;
     }
 
     /// <summary>
@@ -53,6 +64,7 @@ public class NewznabIndexerService
                     new XElement("category", new XAttribute("id", "2000"), new XAttribute("name", "Movies"),
                         new XElement("subcat", new XAttribute("id", "2040"), new XAttribute("name", "Movies/HD"))),
                     new XElement("category", new XAttribute("id", "5000"), new XAttribute("name", "TV"),
+                        new XElement("subcat", new XAttribute("id", "5040"), new XAttribute("name", "TV/HD")),
                         new XElement("subcat", new XAttribute("id", "5070"), new XAttribute("name", "TV/Anime"))))));
 
         return doc.Declaration + Environment.NewLine + doc;
@@ -79,6 +91,12 @@ public class NewznabIndexerService
         {
             resolvedQuery = await ResolveTitleFromExternalIdAsync(tvdbId, imdbId, tmdbId, cancellationToken).ConfigureAwait(false);
         }
+        else if (string.Equals(mode, "movie", StringComparison.OrdinalIgnoreCase))
+        {
+            // Populate ExternalYearCache even when Radarr passes q=... alongside tmdbid/imdbid
+            await ResolveTitleFromExternalIdAsync(tvdbId, imdbId, tmdbId, cancellationToken).ConfigureAwait(false);
+        }
+        var resolvedYear = GetCachedExternalYear(tvdbId, imdbId, tmdbId);
 
         var items = new List<XElement>();
         var isMovie = string.Equals(mode, "movie", StringComparison.OrdinalIgnoreCase);
@@ -108,19 +126,65 @@ public class NewznabIndexerService
                     imdbId,
                     probeMovie));
                 var releaseTitle = probeMovie
-                    ? "[AnimeKai] AnimeKai Newznab Movie Feed Ready (2026) [1080p][Multi-Audio][Multi-Sub]"
-                    : "[AnimeKai] AnimeKai Newznab Anime Feed Ready - S01E01 [1080p][Multi-Audio][Multi-Sub]";
+                    ? "[AnimeKai] AnimeKai Newznab Movie Feed Ready (2026) [1080p][WEB-DL][Dual-Audio][Multi-Sub]"
+                    : "[AnimeKai] AnimeKai Newznab Anime Feed Ready - S01E01 [1080p][WEB-DL][Dual-Audio][Multi-Sub]";
                 var downloadUrl = $"{requestBaseUrl.TrimEnd('/')}/AnimeKai/Newznab?t=get&id={Uri.EscapeDataString(token)}&apikey={Uri.EscapeDataString(apiKey)}";
                 items.Add(BuildRssItem(releaseTitle, downloadUrl, token, cat, 1, 1, tvdbId, imdbId, tmdbId));
             }
         }
         else if (!string.IsNullOrWhiteSpace(config.ConsumetApiUrl))
         {
-            var results = await SearchConsumetAsync(resolvedQuery, config, cancellationToken).ConfigureAwait(false);
-            foreach (var show in results.Take(5))
+            using var animeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            animeCts.CancelAfter(TimeSpan.FromSeconds(12));
+            var animeTask = Task.Run(async () =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var info = await FetchConsumetInfoAsync(show.Id, config, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var results = await SearchConsumetAsync(resolvedQuery, config, animeCts.Token).ConfigureAwait(false);
+                    var infos = await Task.WhenAll(
+                        results.Take(3).Select(async show => (show, info: await FetchConsumetInfoAsync(show.Id, config, animeCts.Token).ConfigureAwait(false)))
+                    ).ConfigureAwait(false);
+                    return infos;
+                }
+                catch (OperationCanceledException)
+                {
+                    return Array.Empty<(ConsumetSearchItem show, ConsumetAnimeInfo? info)>();
+                }
+            }, CancellationToken.None);
+
+            var mtTask = Task.Run(async () =>
+            {
+                if (_movieTvClient == null || !((isMovie && config.EnableMoviesProvider) || (!isMovie && config.EnableTvProvider)))
+                {
+                    return new List<(MovieSearchResult r, MovieMediaInfo? info)>();
+                }
+
+                using var mtCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                mtCts.CancelAfter(TimeSpan.FromSeconds(12));
+                try
+                {
+                    var mtResults = await _movieTvClient.SearchAsync(config, resolvedQuery, cancellationToken: mtCts.Token).ConfigureAwait(false);
+                    var filtered = mtResults
+                        .Where(r => isMovie
+                            ? !r.Type.Contains("TV", StringComparison.OrdinalIgnoreCase)
+                            : r.Type.Contains("TV", StringComparison.OrdinalIgnoreCase))
+                        .Take(3)
+                        .ToList();
+                    var mtInfos = await Task.WhenAll(
+                        filtered.Select(async r => (r, info: await _movieTvClient.GetMediaInfoAsync(config, r.Id, r.Provider, mtCts.Token).ConfigureAwait(false)))
+                    ).ConfigureAwait(false);
+                    return mtInfos.ToList();
+                }
+                catch (OperationCanceledException)
+                {
+                    return new List<(MovieSearchResult r, MovieMediaInfo? info)>();
+                }
+            }, CancellationToken.None);
+
+            await Task.WhenAll(animeTask, mtTask).ConfigureAwait(false);
+
+            foreach (var (show, info) in await animeTask.ConfigureAwait(false))
+            {
                 if (info?.Episodes == null || info.Episodes.Count == 0)
                 {
                     continue;
@@ -132,6 +196,25 @@ public class NewznabIndexerService
 
                 var category = isMovie ? "2040" : "5070";
                 var sNum = season ?? 1;
+                if (!isMovie && !episode.HasValue && info.Episodes.Count > 1)
+                {
+                    var packToken = EncodeToken(new NzbPayloadToken(
+                        "consumet",
+                        config.ConsumetProvider,
+                        show.Id,
+                        show.Title,
+                        info.Episodes[0].Id,
+                        sNum,
+                        0,
+                        tmdbId,
+                        tvdbId,
+                        imdbId,
+                        false));
+                    var packTitle = $"[AnimeKai] {SanitizeTitle(show.Title)} - S{sNum:D2} [1080p][WEB-DL][Dual-Audio][Multi-Sub]";
+                    var packUrl = $"{requestBaseUrl.TrimEnd('/')}/AnimeKai/Newznab?t=get&id={Uri.EscapeDataString(packToken)}&apikey={Uri.EscapeDataString(apiKey)}";
+                    items.Add(BuildRssItem(packTitle, packUrl, packToken, category, sNum, 1, tvdbId, imdbId, tmdbId));
+                }
+
                 foreach (var ep in matchedEps)
                 {
                     var token = EncodeToken(new NzbPayloadToken(
@@ -148,11 +231,48 @@ public class NewznabIndexerService
                         isMovie));
 
                     var releaseTitle = isMovie
-                        ? $"[AnimeKai] {SanitizeTitle(show.Title)} (1080p WEB-DL Multi-Sub)"
-                        : $"[AnimeKai] {SanitizeTitle(show.Title)} - S{sNum:D2}E{ep.Number:D2} [1080p][Multi-Audio][Multi-Sub]";
+                        ? $"[AnimeKai] {FormatMovieTitleWithYear(SanitizeTitle(show.Title), resolvedYear)} [1080p][WEB-DL][English][Dual-Audio][Multi-Sub]"
+                        : $"[AnimeKai] {SanitizeTitle(show.Title)} - S{sNum:D2}E{ep.Number:D2} [1080p][WEB-DL][English][Dual-Audio][Multi-Sub]";
 
                     var downloadUrl = $"{requestBaseUrl.TrimEnd('/')}/AnimeKai/Newznab?t=get&id={Uri.EscapeDataString(token)}&apikey={Uri.EscapeDataString(apiKey)}";
                     items.Add(BuildRssItem(releaseTitle, downloadUrl, token, category, sNum, ep.Number, tvdbId, imdbId, tmdbId));
+                }
+            }
+
+            foreach (var (r, info) in await mtTask.ConfigureAwait(false))
+            {
+                if (info?.Episodes == null || info.Episodes.Count == 0)
+                {
+                    continue;
+                }
+
+                var matchedEps = isMovie
+                    ? info.Episodes.Take(1).ToList()
+                    : info.Episodes.Where(e => (!season.HasValue || (e.Season ?? 1) == season.Value) && (!episode.HasValue || (e.Number ?? 1) == episode.Value)).Take(5).ToList();
+
+                var cat = isMovie ? "2040" : "5040";
+                foreach (var ep in matchedEps)
+                {
+                    var sNum = ep.Season ?? season ?? 1;
+                    var epNum = ep.Number ?? episode ?? 1;
+                    var token = EncodeToken(new NzbPayloadToken(
+                        "moviestv",
+                        r.Provider,
+                        info.Id,
+                        info.Title,
+                        ep.Id,
+                        sNum,
+                        epNum,
+                        tmdbId,
+                        tvdbId,
+                        imdbId,
+                        isMovie));
+                    var mtYear = ExtractYear(info.ReleaseDate ?? r.ReleaseDate) ?? resolvedYear;
+                    var releaseTitle = isMovie
+                        ? $"[MovieTv] {FormatMovieTitleWithYear(SanitizeTitle(info.Title), mtYear)} [1080p][WEB-DL][English][Multi-Sub]"
+                        : $"[MovieTv] {SanitizeTitle(info.Title)} - S{sNum:D2}E{epNum:D2} [1080p][WEB-DL][English][Multi-Sub]";
+                    var downloadUrl = $"{requestBaseUrl.TrimEnd('/')}/AnimeKai/Newznab?t=get&id={Uri.EscapeDataString(token)}&apikey={Uri.EscapeDataString(apiKey)}";
+                    items.Add(BuildRssItem(releaseTitle, downloadUrl, token, cat, sNum, epNum, tvdbId, imdbId, tmdbId));
                 }
             }
         }
@@ -240,18 +360,46 @@ public class NewznabIndexerService
             return null;
         }
 
+        var cacheKey = $"{source}:{id}";
+        if (ExternalTitleCache.TryGetValue(cacheKey, out var cachedTitle))
+        {
+            return cachedTitle;
+        }
+
         try
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
             var url = $"https://api.ani.zip/mappings?{source}_id={Uri.EscapeDataString(id)}";
-            var json = await _httpClient.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
+            var json = await _httpClient.GetStringAsync(url, timeoutCts.Token).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("episodes", out var epsEl) && epsEl.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var epProp in epsEl.EnumerateObject())
+                {
+                    if (epProp.Value.TryGetProperty("airdate", out var airEl) && airEl.ValueKind == JsonValueKind.String)
+                    {
+                        var yr = ExtractYear(airEl.GetString());
+                        if (!string.IsNullOrEmpty(yr))
+                        {
+                            ExternalYearCache[cacheKey] = yr;
+                            break;
+                        }
+                    }
+                }
+            }
             if (doc.RootElement.TryGetProperty("titles", out var titles))
             {
                 foreach (var key in new[] { "en", "x-jat", "ja" })
                 {
                     if (titles.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(val.GetString()))
                     {
-                        return val.GetString();
+                        var cleaned = CleanExternalTitle(val.GetString()!);
+                        if (!string.IsNullOrWhiteSpace(cleaned))
+                        {
+                            ExternalTitleCache[cacheKey] = cleaned;
+                            return cleaned;
+                        }
                     }
                 }
             }
@@ -264,13 +412,50 @@ public class NewznabIndexerService
         return null;
     }
 
+    private static string CleanExternalTitle(string raw)
+    {
+        var s = raw.Replace('`', '\'').Trim();
+        return System.Text.RegularExpressions.Regex.Replace(s, @"\s*\(\d{4}\)\s*$", string.Empty).Trim();
+    }
+
+    private static string? GetCachedExternalYear(string? tvdbId, string? imdbId, string? tmdbId)
+    {
+        var (source, id) = !string.IsNullOrWhiteSpace(tvdbId) ? ("thetvdb", tvdbId)
+            : !string.IsNullOrWhiteSpace(tmdbId) ? ("themoviedb", tmdbId)
+            : !string.IsNullOrWhiteSpace(imdbId) ? ("imdb", imdbId)
+            : (null, null);
+        return source != null && !string.IsNullOrWhiteSpace(id) && ExternalYearCache.TryGetValue($"{source}:{id}", out var yr) ? yr : null;
+    }
+
+    private static string? ExtractYear(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(raw, @"\b(19|20)\d{2}\b");
+        return m.Success ? m.Value : null;
+    }
+
+    private static string FormatMovieTitleWithYear(string title, string? year)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(title, @"\b(19|20)\d{2}\b") || string.IsNullOrWhiteSpace(year))
+        {
+            return title;
+        }
+        return $"{title} ({year})";
+    }
+
     private async Task<List<ConsumetSearchItem>> SearchConsumetAsync(string query, PluginConfiguration config, CancellationToken cancellationToken)
     {
+        var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "hianime" : config.ConsumetProvider.ToLowerInvariant();
+        var cacheKey = $"{provider}:{query}";
+        if (SearchCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
+        {
+            return cached.Items;
+        }
+
         var list = new List<ConsumetSearchItem>();
         try
         {
             var baseUrl = config.ConsumetApiUrl.TrimEnd('/');
-            var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "hianime" : config.ConsumetProvider.ToLowerInvariant();
             var url = $"{baseUrl}/anime/{provider}/search/{Uri.EscapeDataString(query)}";
             var json = await _httpClient.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
@@ -285,6 +470,10 @@ public class NewznabIndexerService
                         list.Add(new ConsumetSearchItem(id, title));
                     }
                 }
+            }
+            if (list.Count > 0)
+            {
+                SearchCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), list);
             }
         }
         catch (Exception ex)
