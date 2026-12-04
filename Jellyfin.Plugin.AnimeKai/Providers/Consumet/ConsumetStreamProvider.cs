@@ -318,6 +318,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 Type = MediaStreamType.Video,
                 Index = 0,
                 Codec = "h264",
+                Width = 1920,
+                Height = 1080,
                 IsDefault = true
             },
             new()
@@ -378,7 +380,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 Bitrate = 8000000,
                 RunTimeTicks = defaultRuntimeTicks,
                 IsRemote = true,
-                SupportsDirectPlay = false,
+                SupportsDirectPlay = true,
                 SupportsDirectStream = true,
                 SupportsTranscoding = true,
                 SupportsProbing = false,
@@ -390,7 +392,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         {
             var dubStreams = new List<MediaStream>
             {
-                new() { Type = MediaStreamType.Video, Index = 0, Codec = "h264", IsDefault = true },
+                new() { Type = MediaStreamType.Video, Index = 0, Codec = "h264", Width = 1920, Height = 1080, IsDefault = true },
                 new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Language = "eng", Title = "English (Dub)", IsDefault = true }
             };
             dubStreams.AddRange(subStreams);
@@ -405,7 +407,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 Bitrate = 8000000,
                 RunTimeTicks = defaultRuntimeTicks,
                 IsRemote = true,
-                SupportsDirectPlay = false,
+                SupportsDirectPlay = true,
                 SupportsDirectStream = true,
                 SupportsTranscoding = true,
                 SupportsProbing = false,
