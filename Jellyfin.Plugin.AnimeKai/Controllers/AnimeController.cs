@@ -419,10 +419,10 @@ public class AnimeController : ControllerBase
             return BadRequest();
         }
 
-        var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl;
+        var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl!;
         Response.Headers["Access-Control-Allow-Origin"] = "*";
 
-        var cachePath = MkvRemuxHelper.GetConsumetCachePath(consumetUrl is not null ? provider : provider, episodeId);
+        var cachePath = MkvRemuxHelper.GetConsumetCachePath(provider, episodeId);
         if (System.IO.File.Exists(cachePath))
         {
             return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);

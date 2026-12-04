@@ -54,7 +54,18 @@ public class AnimeSyncService : IAnimeSyncService
             return new OverallSyncResult(true, 0, new List<ProviderSyncResult>(), "No providers currently enabled.");
         }
 
-        AnimeStorageMigration.MigrateLegacyFlatLayout(storageRoot, _logger);
+        var tvRoots = (_libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>())
+            .Where(v => string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(v => v.Locations ?? Array.Empty<string>())
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (!tvRoots.Contains("/data/tv", StringComparer.OrdinalIgnoreCase) && Directory.Exists("/data/tv"))
+        {
+            tvRoots.Add("/data/tv");
+        }
+
+        AnimeStorageMigration.MigrateLegacyFlatLayout(storageRoot, _logger, tvRoots);
 
         if (config.AutoRegisterLibraryPath)
         {

@@ -49,4 +49,38 @@ public class StorageMigrationTests
             }
         }
     }
+
+    [Fact]
+    public void MigrateLegacyFlatLayout_DeduplicatesAndMapsSlimeSpecialsToSeason00()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "animekai-slime-" + Guid.NewGuid().ToString("N"));
+        var tvLibRoot = Path.Combine(tempRoot, "tvlib");
+        var akRoot = Path.Combine(tempRoot, "animekai");
+        try
+        {
+            var slimeMainS00 = Path.Combine(tvLibRoot, "That Time I Got Reincarnated as a Slime (2018)", "Season 00");
+            Directory.CreateDirectory(slimeMainS00);
+            File.WriteAllText(Path.Combine(slimeMainS00, "Slime - S00E05.mkv"), "existing-mkv");
+
+            var slimeOad = Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime oad", "Season 01");
+            Directory.CreateDirectory(slimeOad);
+            File.WriteAllText(Path.Combine(slimeOad, "OAD - S01E01 - The Tragedy of M.strm"), "https://example.com/1.mkv");
+            File.WriteAllText(Path.Combine(slimeOad, "OAD - S01E04 - Teacher Part 2.strm"), "https://example.com/4.mkv");
+
+            AnimeStorageMigration.MigrateLegacyFlatLayout(akRoot, NullLogger.Instance, new[] { tvLibRoot });
+
+            // S00E02 should be added cleanly without S01 prefix, S00E05 should NOT be duplicated, and redundant folder removed
+            Assert.True(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E02 - The Tragedy of M.strm")));
+            Assert.False(File.Exists(Path.Combine(slimeMainS00, "That Time I Got Reincarnated as a Slime - S00E05 - Teacher Part 2.strm")));
+            Assert.True(File.Exists(Path.Combine(slimeMainS00, "Slime - S00E05.mkv")));
+            Assert.False(Directory.Exists(Path.Combine(akRoot, "tv", "That time i got reincarnated as a slime oad")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

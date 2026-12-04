@@ -42,18 +42,24 @@ internal static class MkvRemuxHelper
         }
 
         var (streamUrl, subs, bestVideoIdx) = resolved.Value;
-        var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, "pipe:1");
+        var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, "pipe:1", isPipe: true);
         using var proc = Process.Start(psi);
         if (proc == null)
         {
             return;
         }
 
-        _ = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
             await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
             await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            if (proc.ExitCode != 0)
+            {
+                var err = await stderrTask.ConfigureAwait(false);
+                logger.LogWarning("Consumet live MKV stream exited with {Code} for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, err);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -188,7 +194,8 @@ internal static class MkvRemuxHelper
         string streamUrl,
         IReadOnlyList<ConsumetSubtitle> subs,
         int bestVideoIdx,
-        string outputTarget)
+        string outputTarget,
+        bool isPipe = false)
     {
         var ffmpegPath = File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
         var psi = new ProcessStartInfo
@@ -227,7 +234,16 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("-c:v");
         psi.ArgumentList.Add("copy");
         psi.ArgumentList.Add("-c:a");
-        psi.ArgumentList.Add("copy");
+        if (isPipe)
+        {
+            psi.ArgumentList.Add("aac");
+            psi.ArgumentList.Add("-b:a");
+            psi.ArgumentList.Add("192k");
+        }
+        else
+        {
+            psi.ArgumentList.Add("copy");
+        }
         psi.ArgumentList.Add("-c:s");
         psi.ArgumentList.Add("srt");
 

@@ -109,6 +109,20 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     }
 
                     var rawShowTitle = info.GetPrimaryTitle();
+                    var specialSynced = await AnimeStorageMigration.TrySyncSpecialsToExistingSeriesAsync(
+                        _libraryManager,
+                        info,
+                        rawShowTitle,
+                        showSlug,
+                        (strmPath, epId) => ResolveOrReadEpisodeUrlAsync(strmPath, epId, baseUrl, provider, config.PublicServerUrl, cancellationToken),
+                        _logger,
+                        cancellationToken).ConfigureAwait(false);
+                    if (specialSynced >= 0)
+                    {
+                        totalSynced += specialSynced;
+                        continue;
+                    }
+
                     var (showTitle, seasonNumber) = AnimeStorageMigration.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
                     var safeTitle = Sanitize(showTitle);
                     var probeTvDir = Path.Combine(
@@ -135,7 +149,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     var isMovie = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
                                   enriched?.IsMovie == true ||
-                                  (info.Episodes.Count == 1 && AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
+                                  (info.Episodes.Count <= 2 && AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
 
                     var displayShowTitle = enriched?.Title ?? showTitle;
                     var showPlot = !string.IsNullOrWhiteSpace(enriched?.Plot) ? enriched.Plot : (info.Description ?? string.Empty);
