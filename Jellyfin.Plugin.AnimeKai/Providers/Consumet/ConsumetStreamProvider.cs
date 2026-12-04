@@ -142,7 +142,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var resolvedTvRoot = string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
                         ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
                         : targetBaseDir;
-                    var probeTvDir = Path.Combine(resolvedTvRoot, safeTitle);
+                    static string ResolveShowDir(string tvRoot, string title) =>
+                        Directory.Exists(Path.Combine("/data/tv", title)) ? Path.Combine("/data/tv", title) : Path.Combine(tvRoot, title);
+                    var probeTvDir = ResolveShowDir(resolvedTvRoot, safeTitle);
                     var probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
 
                     static bool CheckNeedsEnrich(string tvDir, string movieDir)
@@ -187,7 +189,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         episodeOffset = dynOffset;
                         isDynamicSpecial = dynSpecial;
                         safeTitle = Sanitize(showTitle);
-                        probeTvDir = Path.Combine(resolvedTvRoot, safeTitle);
+                        probeTvDir = ResolveShowDir(resolvedTvRoot, safeTitle);
                         probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
                         needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir);
                     }
@@ -206,7 +208,6 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var existedBefore = Directory.Exists(targetShowDir);
                     Directory.CreateDirectory(targetShowDir);
                     ConsumetTrendingHelper.UpdateTrendingMarker(targetShowDir, showSlug, subscribedSet.Contains(showSlug), existedBefore);
-
                     var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
                     if ((needsEnrich && seasonNumber == 1 && episodeOffset == 0) || !File.Exists(nfoPath))
                     {

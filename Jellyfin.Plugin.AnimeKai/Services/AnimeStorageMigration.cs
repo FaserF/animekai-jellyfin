@@ -42,6 +42,14 @@ internal static class AnimeStorageMigration
         }
 
         var (canonicalBase, _, _, isSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, enriched, tvRoots);
+        if (isSpecial && (info.Episodes?.Count ?? 0) > 6 &&
+            !rawShowTitle.Contains("OVA", StringComparison.OrdinalIgnoreCase) &&
+            !rawShowTitle.Contains("Special", StringComparison.OrdinalIgnoreCase) &&
+            !showSlug.Contains("special", StringComparison.OrdinalIgnoreCase))
+        {
+            isSpecial = false;
+        }
+
         if (!isSpecial)
         {
             return -1;
@@ -101,7 +109,12 @@ internal static class AnimeStorageMigration
                titleOrSlug.Contains("knapsack kid", StringComparison.OrdinalIgnoreCase) ||
                titleOrSlug.Contains("sister venturing out", StringComparison.OrdinalIgnoreCase) ||
                titleOrSlug.Contains("scarlet bond", StringComparison.OrdinalIgnoreCase) ||
-               titleOrSlug.Contains("tears of the azure sea", StringComparison.OrdinalIgnoreCase);
+               titleOrSlug.Contains("tears of the azure sea", StringComparison.OrdinalIgnoreCase) ||
+               titleOrSlug.Contains("heavens feel", StringComparison.OrdinalIgnoreCase) ||
+               titleOrSlug.Contains("heaven's feel", StringComparison.OrdinalIgnoreCase) ||
+               titleOrSlug.Contains("presage flower", StringComparison.OrdinalIgnoreCase) ||
+               titleOrSlug.Contains("lost butterfly", StringComparison.OrdinalIgnoreCase) ||
+               titleOrSlug.Contains("spring song", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static int MigrateLegacyFlatLayout(string storageRoot, ILogger logger, IReadOnlyList<string>? tvLibraryRoots = null)
