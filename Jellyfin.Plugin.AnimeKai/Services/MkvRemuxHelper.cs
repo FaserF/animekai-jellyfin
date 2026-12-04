@@ -280,12 +280,21 @@ internal static class MkvRemuxHelper
             var dubOffsetSec = 0.0;
             if (!string.IsNullOrWhiteSpace(dubUrl))
             {
-                var tSub = ProbeStartTimeAsync(streamUrl, cancellationToken);
-                var tDub = ProbeStartTimeAsync(dubUrl, cancellationToken);
+                var tSub = ProbeTimingAsync(streamUrl, cancellationToken);
+                var tDub = ProbeTimingAsync(dubUrl, cancellationToken);
                 await Task.WhenAll(tSub, tDub).ConfigureAwait(false);
-                if (tSub.Result.HasValue && tDub.Result.HasValue)
+                if (tSub.Result.StartTime.HasValue && tDub.Result.StartTime.HasValue)
                 {
-                    dubOffsetSec = tSub.Result.Value - tDub.Result.Value;
+                    dubOffsetSec = tSub.Result.StartTime.Value - tDub.Result.StartTime.Value;
+                }
+
+                if (tSub.Result.Duration.HasValue && tDub.Result.Duration.HasValue)
+                {
+                    var durDelta = tDub.Result.Duration.Value - tSub.Result.Duration.Value;
+                    if (Math.Abs(durDelta) is >= 0.5 and <= 15.0)
+                    {
+                        dubOffsetSec -= durDelta;
+                    }
                 }
             }
 
@@ -298,39 +307,32 @@ internal static class MkvRemuxHelper
         }
     }
 
-    private static async Task<double?> ProbeStartTimeAsync(string url, CancellationToken cancellationToken)
+    private static async Task<(double? StartTime, double? Duration)> ProbeTimingAsync(string url, CancellationToken cancellationToken)
     {
         try
         {
             var ffprobe = File.Exists("/usr/lib/jellyfin-ffmpeg/ffprobe") ? "/usr/lib/jellyfin-ffmpeg/ffprobe" : "ffprobe";
-            var psi = new ProcessStartInfo
+            var psi = new ProcessStartInfo { FileName = ffprobe, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "-v", "error", "-show_entries", "format=start_time,duration", "-of", "default=noprint_wrappers=1", url })
             {
-                FileName = ffprobe,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("-v");
-            psi.ArgumentList.Add("error");
-            psi.ArgumentList.Add("-show_entries");
-            psi.ArgumentList.Add("format=start_time");
-            psi.ArgumentList.Add("-of");
-            psi.ArgumentList.Add("default=noprint_wrappers=1:nokey=1");
-            psi.ArgumentList.Add(url);
+                psi.ArgumentList.Add(arg);
+            }
 
             using var proc = Process.Start(psi);
-            if (proc == null) return null;
+            if (proc == null) return (null, null);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(8));
             var output = await proc.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
             await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-            return double.TryParse(output.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val) ? val : null;
+            double? startTime = null, duration = null;
+            foreach (var line in output.Split('\n').Select(l => l.Trim()))
+            {
+                if (line.StartsWith("start_time=", StringComparison.OrdinalIgnoreCase) && double.TryParse(line[11..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var st)) startTime = st;
+                else if (line.StartsWith("duration=", StringComparison.OrdinalIgnoreCase) && double.TryParse(line[9..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dur)) duration = dur;
+            }
+            return (startTime, duration);
         }
-        catch
-        {
-            return null;
-        }
+        catch { return (null, null); }
     }
 
     private static ProcessStartInfo BuildFfmpegProcessStartInfo(
