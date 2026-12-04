@@ -4,9 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.AnimeKai.Configuration;
 using Jellyfin.Plugin.AnimeKai.Providers;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaSegments;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.AnimeKai.Services;
@@ -18,6 +21,7 @@ public class AnimeSyncService : IAnimeSyncService
 {
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
     private readonly ILibraryManager _libraryManager;
+    private readonly IMediaSegmentManager? _mediaSegmentManager;
     private readonly ILogger<AnimeSyncService> _logger;
 
     /// <summary>
@@ -26,11 +30,13 @@ public class AnimeSyncService : IAnimeSyncService
     public AnimeSyncService(
         IEnumerable<IAnimeStreamProvider> providers,
         ILibraryManager libraryManager,
-        ILogger<AnimeSyncService> logger)
+        ILogger<AnimeSyncService> logger,
+        IMediaSegmentManager? mediaSegmentManager = null)
     {
         _providers = providers;
         _libraryManager = libraryManager;
         _logger = logger;
+        _mediaSegmentManager = mediaSegmentManager;
     }
 
     /// <inheritdoc />
@@ -123,6 +129,35 @@ public class AnimeSyncService : IAnimeSyncService
         }
 
         await AnimeKaiNfoReader.SyncNfoMetadataToLibraryAsync(_libraryManager, storageRoot, _logger, cancellationToken).ConfigureAwait(false);
+
+        if (_mediaSegmentManager != null)
+        {
+            var animeEpisodes = _libraryManager.GetItemList(new MediaBrowser.Controller.Entities.InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Episode },
+                IsVirtualItem = false
+            }).OfType<Episode>().Where(e => AnimeKaiNfoReader.IsAnimeKaiPath(e.Path)).ToList();
+
+            using var gate = new SemaphoreSlim(4, 4);
+            var segTasks = animeEpisodes.Select(async ep =>
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var libOpts = _libraryManager.GetLibraryOptions(ep);
+                    await _mediaSegmentManager.RunSegmentPluginProviders(ep, libOpts, false, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Segment sync skipped for {Ep}", ep.Name);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+            await Task.WhenAll(segTasks).ConfigureAwait(false);
+        }
 
         if (totalEpisodes > 0)
         {
