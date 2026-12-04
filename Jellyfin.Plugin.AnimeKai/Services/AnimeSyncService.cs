@@ -168,6 +168,11 @@ public class AnimeSyncService : IAnimeSyncService
                                 await _mediaSegmentManager.DeleteSegmentsAsync(ep.Id, cancellationToken).ConfigureAwait(false);
                                 foreach (var seg in segs)
                                 {
+                                    if (seg.Id == Guid.Empty)
+                                    {
+                                        seg.Id = Guid.NewGuid();
+                                    }
+
                                     await _mediaSegmentManager.CreateSegmentAsync(seg, providerId).ConfigureAwait(false);
                                 }
                             }
@@ -181,7 +186,7 @@ public class AnimeSyncService : IAnimeSyncService
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Segment sync skipped for {Ep}", ep.Name);
+                    _logger.LogWarning(ex, "Segment sync failed for {Ep}", ep.Name);
                 }
                 finally
                 {
