@@ -124,7 +124,28 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `ConsumetIntegrationMode` | `string` | `"DedicatedLibrary"` | `"DedicatedLibrary"` (isolated `/data/animekai/Consumet/`, default) or `"Integrated"` (merged with TV shows). |
 | `ConsumetApiUrl` | `string` | `"http://consumet-proxy:3000"` | Base URL to self-hosted Consumet proxy container. |
 | `ConsumetProvider` | `string` | `"hianime"` | Scraper provider (`"hianime"`, `"zoro"`, `"animepahe"`). |
-| `ConsumetSubscribedShows` | `string` | `""` | Comma-separated anime slugs (e.g. `"naruto-1335, chainsaw-man"`). |
+| `ConsumetPreferredAudio` | `string` | `"dub"` | Default audio version (`"dub"` [English Dub] or `"sub"` [Japanese]) when no `?category=` query is given. |
+| `ConsumetEnableSubtitlesByDefault` | `bool` | `false` | Enables non-forced WebVTT subtitles by default (`false` = off by default). |
+| `ConsumetSubscribedShows` | `string` | `""` | Comma-separated anime slugs (e.g. `"naruto-1335, chainsaw-man"`). Also pins matching trending titles permanently. |
+| `EnableConsumetTrending` | `bool` | `false` | Enables rotating auto-sync of trending/popular anime from upstream HiAnime feeds. |
+| `ConsumetTrendingFeed` | `string` | `"top-airing"` | Upstream feed (`"top-airing"`, `"trending"`, `"most-popular"`, `"most-favorite"`). |
+| `ConsumetTrendingLimit` | `int` | `10` | Maximum number of trending titles to sync (`1–40`). |
+| `ConsumetTrendingGraceDays` | `int` | `7` | Days a dropped trending title is kept before pruning (folders with `.trending-managed` are removed unless pinned in `ConsumetSubscribedShows`). |
+
+#### Bundled Companion `consumet-proxy` Container
+The repository includes the companion Node.js HLS/metadata proxy under [`consumet-proxy/`](consumet-proxy/):
+```yaml
+services:
+  consumet-proxy:
+    build: ./consumet-proxy
+    container_name: consumet-proxy
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+```
+- **Multi-Version & Multi-Audio**: Generates paired `- [English (Dub)].strm` / `.nfo` and `- [Japanese (Sub)].strm` / `.nfo` files, prioritizes the requested audio track in multi-audio HLS streams, injects Matroska EBML `Duration` on live `pipe:1` remuxes, and sets `Cache-Control: no-store` to prevent CDN caching of transient stream errors.
+- **AniSkip v2 & NFO Segments**: `AnimeMediaSegmentProvider` populates native Jellyfin `Intro` / `Outro` / `Recap` segments and timeline chapters (with `429` rate-limit backoff) without interference from third-party segment plugins.
+- **DNS Sinkhole Resilience**: `consumet-proxy` automatically falls back to `1.1.1.1` / `8.8.8.8` when local DNS returns `0.0.0.0` / `::` for upstream HLS CDNs.
 
 ### *Arr Provider (Prowlarr / Sonarr / Radarr / Seerr)
 | Setting | Type | Default | Description |
