@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 internal static class MkvRemuxHelper
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
-    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, string? DubUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)> InputCache = new();
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, string? DubUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx)> InputCache = new();
 
     internal static string GetConsumetCachePath(string provider, string episodeId)
     {
@@ -42,7 +42,7 @@ internal static class MkvRemuxHelper
             return;
         }
 
-        var (streamUrl, dubUrl, subs, bestVideoIdx) = resolved.Value;
+        var (streamUrl, dubUrl, durationSeconds, subs, bestVideoIdx) = resolved.Value;
         var psi = BuildFfmpegProcessStartInfo(streamUrl, dubUrl, subs, bestVideoIdx, "pipe:1", isPipe: true);
         using var proc = Process.Start(psi);
         if (proc == null)
@@ -53,6 +53,32 @@ internal static class MkvRemuxHelper
         var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
+            if (durationSeconds is > 0)
+            {
+                var headBuf = new byte[8192];
+                var headRead = 0;
+                while (headRead < headBuf.Length)
+                {
+                    var n = await proc.StandardOutput.BaseStream.ReadAsync(headBuf.AsMemory(headRead, headBuf.Length - headRead), cancellationToken).ConfigureAwait(false);
+                    if (n == 0)
+                    {
+                        break;
+                    }
+
+                    headRead += n;
+                    if (headRead >= 1024)
+                    {
+                        break;
+                    }
+                }
+
+                if (headRead > 0)
+                {
+                    var patched = InjectMatroskaDuration(headBuf.AsSpan(0, headRead), durationSeconds.Value * 1000.0);
+                    await outputStream.WriteAsync(patched, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
             await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
@@ -131,7 +157,7 @@ internal static class MkvRemuxHelper
                 return null;
             }
 
-            var (streamUrl, dubUrl, subs, bestVideoIdx) = resolved.Value;
+            var (streamUrl, dubUrl, _, subs, bestVideoIdx) = resolved.Value;
             var partPath = $"{cachePath}.part";
             var psi = BuildFfmpegProcessStartInfo(streamUrl, dubUrl, subs, bestVideoIdx, partPath);
 
@@ -166,7 +192,7 @@ internal static class MkvRemuxHelper
         }
     }
 
-    private static async Task<(string StreamUrl, string? DubUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)?> ResolveFfmpegInputsAsync(
+    private static async Task<(string StreamUrl, string? DubUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx)?> ResolveFfmpegInputsAsync(
         string consumetBaseUrl,
         string provider,
         string episodeId,
@@ -175,7 +201,7 @@ internal static class MkvRemuxHelper
         var cacheKey = $"{provider}_{episodeId}";
         if (InputCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
-            return (cached.StreamUrl, cached.DubUrl, cached.Subs, cached.BestVideoIdx);
+            return (cached.StreamUrl, cached.DubUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx);
         }
 
         var gate = RemuxLocks.GetOrAdd($"i_{cacheKey}", _ => new SemaphoreSlim(1, 1));
@@ -184,7 +210,7 @@ internal static class MkvRemuxHelper
         {
             if (InputCache.TryGetValue(cacheKey, out cached) && cached.ExpiresUtc > DateTime.UtcNow)
             {
-                return (cached.StreamUrl, cached.DubUrl, cached.Subs, cached.BestVideoIdx);
+                return (cached.StreamUrl, cached.DubUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx);
             }
 
             var baseUrl = consumetBaseUrl.TrimEnd('/');
@@ -229,12 +255,13 @@ internal static class MkvRemuxHelper
             }
 
             var dubUrl = !string.IsNullOrWhiteSpace(watch?.DubUrl) ? watch.DubUrl : null;
+            var durationSeconds = watch?.DurationSeconds;
             var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
                 .Where(s => !string.IsNullOrWhiteSpace(s.Url))
                 .ToList();
             var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
-            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, dubUrl, subs, bestVideoIdx);
-            return (streamUrl, dubUrl, subs, bestVideoIdx);
+            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, dubUrl, durationSeconds, subs, bestVideoIdx);
+            return (streamUrl, dubUrl, durationSeconds, subs, bestVideoIdx);
         }
         finally
         {
@@ -289,6 +316,8 @@ internal static class MkvRemuxHelper
         {
             psi.ArgumentList.Add("-map");
             psi.ArgumentList.Add("1:a?");
+            psi.ArgumentList.Add("-max_interleave_delta");
+            psi.ArgumentList.Add("500000");
         }
         var subInputOffset = hasDub ? 2 : 1;
         for (var i = 0; i < subs.Count; i++)
@@ -340,6 +369,79 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("matroska");
         psi.ArgumentList.Add(outputTarget);
         return psi;
+    }
+
+    private static byte[] InjectMatroskaDuration(ReadOnlySpan<byte> header, double durationMs)
+    {
+        var pos = 0;
+        var idx = -1;
+        while (pos + 4 <= header.Length)
+        {
+            var rel = header[pos..].IndexOf(new byte[] { 0x15, 0x49, 0xA9, 0x66 });
+            if (rel < 0)
+            {
+                break;
+            }
+
+            var cand = pos + rel;
+            if (cand < 3 || header[cand - 3] != 0x53 || header[cand - 2] != 0xAB || header[cand - 1] != 0x84)
+            {
+                idx = cand;
+                break;
+            }
+
+            pos = cand + 4;
+        }
+
+        if (idx < 0 || idx + 5 >= header.Length)
+        {
+            return header.ToArray();
+        }
+
+        var b0 = header[idx + 4];
+        byte mask = 0x80;
+        var width = 1;
+        while ((b0 & mask) == 0 && width < 8)
+        {
+            mask >>= 1;
+            width++;
+        }
+
+        if (idx + 4 + width > header.Length)
+        {
+            return header.ToArray();
+        }
+
+        long val = b0 & ~mask;
+        for (var j = 1; j < width; j++)
+        {
+            val = (val << 8) | header[idx + 4 + j];
+        }
+
+        var newVal = val + 11;
+        var enc = new byte[width];
+        for (var j = width - 1; j >= 0; j--)
+        {
+            enc[j] = (byte)(newVal & 0xFF);
+            newVal >>= 8;
+        }
+
+        enc[0] |= mask;
+        var durBytes = BitConverter.GetBytes(durationMs);
+        if (BitConverter.IsLittleEndian)
+        {
+            Array.Reverse(durBytes);
+        }
+
+        var result = new byte[header.Length + 11];
+        header[..(idx + 4)].CopyTo(result);
+        enc.CopyTo(result, idx + 4);
+        result[idx + 4 + width] = 0x44;
+        result[idx + 4 + width + 1] = 0x89;
+        result[idx + 4 + width + 2] = 0x88;
+        durBytes.CopyTo(result, idx + 4 + width + 3);
+        header[(idx + 4 + width)..].CopyTo(result.AsSpan(idx + 4 + width + 11));
+        return result;
     }
 
     private static async Task<int> ResolveBestVideoStreamIndexAsync(HttpClient http, string masterM3u8Url, CancellationToken cancellationToken)
