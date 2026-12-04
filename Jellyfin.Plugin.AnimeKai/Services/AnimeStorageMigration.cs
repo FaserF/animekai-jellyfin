@@ -11,6 +11,18 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 /// </summary>
 internal static class AnimeStorageMigration
 {
+    internal static (string CanonicalTitle, int SeasonNumber) ResolveCanonicalSeriesAndSeason(string showTitle, string showSlug)
+    {
+        var combined = $"{showTitle} {showSlug}";
+        if (combined.Contains("santa claus", StringComparison.OrdinalIgnoreCase) &&
+            combined.Contains("rascal", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("Rascal does not dream of bunny girl senpai", 2);
+        }
+
+        return (showTitle, 1);
+    }
+
     internal static bool IsMovieHint(string titleOrSlug)
     {
         if (string.IsNullOrWhiteSpace(titleOrSlug))
@@ -87,7 +99,57 @@ internal static class AnimeStorageMigration
             }
         }
 
+        MergeSantaClausIntoRascalSeason2(tvRoot, logger);
         return migrated;
+    }
+
+    private static void MergeSantaClausIntoRascalSeason2(string tvRoot, ILogger logger)
+    {
+        var srcShow = Path.Combine(tvRoot, "Rascal does not dream of santa claus");
+        if (!Directory.Exists(srcShow))
+        {
+            return;
+        }
+
+        var srcSeason = Path.Combine(srcShow, "Season 01");
+        var destShow = Path.Combine(tvRoot, "Rascal does not dream of bunny girl senpai");
+        var destSeason = Path.Combine(destShow, "Season 02");
+        Directory.CreateDirectory(destSeason);
+
+        if (Directory.Exists(srcSeason))
+        {
+            foreach (var file in Directory.GetFiles(srcSeason))
+            {
+                var fileName = Path.GetFileName(file)
+                    .Replace("Rascal does not dream of santa claus", "Rascal does not dream of bunny girl senpai", StringComparison.OrdinalIgnoreCase)
+                    .Replace(" - S01E", " - S02E", StringComparison.OrdinalIgnoreCase);
+                var destFile = Path.Combine(destSeason, fileName);
+                if (file.EndsWith(".nfo", StringComparison.OrdinalIgnoreCase))
+                {
+                    var nfoText = File.ReadAllText(file).Replace("<season>1</season>", "<season>2</season>", StringComparison.OrdinalIgnoreCase);
+                    File.WriteAllText(destFile, nfoText);
+                    File.Delete(file);
+                }
+                else if (!File.Exists(destFile))
+                {
+                    File.Move(file, destFile);
+                }
+                else
+                {
+                    File.Delete(file);
+                }
+            }
+        }
+
+        try
+        {
+            Directory.Delete(srcShow, recursive: true);
+            logger.LogInformation("Merged 'Rascal does not dream of santa claus' into '{DestShow}' Season 02", destShow);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not clean up {SrcShow} after merging into Season 02", srcShow);
+        }
     }
 
     private static void NormalizeMigratedMovieFolder(string movieDir, string movieName, ILogger logger)

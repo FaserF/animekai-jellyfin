@@ -20,6 +20,74 @@ internal static class MkvRemuxHelper
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
 
+    internal static string GetConsumetCachePath(string provider, string episodeId)
+    {
+        const string cacheDir = "/tmp/animekai-consumet-cache";
+        var safeKey = $"{provider}_{episodeId}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        return Path.Combine(cacheDir, $"{safeKey}.mkv");
+    }
+
+    internal static async Task StreamConsumetLiveMkvAsync(
+        string consumetBaseUrl,
+        string provider,
+        string episodeId,
+        Stream outputStream,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cancellationToken).ConfigureAwait(false);
+        if (resolved == null)
+        {
+            return;
+        }
+
+        var (streamUrl, subs, bestVideoIdx) = resolved.Value;
+        var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, "pipe:1");
+        using var proc = Process.Start(psi);
+        if (proc == null)
+        {
+            return;
+        }
+
+        _ = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
+            await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Process already exited
+            }
+
+            throw;
+        }
+        catch (IOException)
+        {
+            // Client disconnected (e.g. ffprobe finished reading header or player stopped)
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Process already exited
+            }
+        }
+    }
+
     internal static async Task<string?> EnsureConsumetMkvAsync(
         string consumetBaseUrl,
         string provider,
@@ -50,87 +118,15 @@ internal static class MkvRemuxHelper
             }
 
             PruneCache(cacheDir, maxFiles);
-            var baseUrl = consumetBaseUrl.TrimEnd('/');
-            var watchUrl = $"{baseUrl}/anime/{Uri.EscapeDataString(provider)}/watch/{Uri.EscapeDataString(episodeId)}";
-
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-            var json = await http.GetStringAsync(watchUrl, cancellationToken).ConfigureAwait(false);
-            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-            var streamUrl = watch?.Sources?.FirstOrDefault(s => s.IsM3U8)?.Url ?? watch?.Sources?.FirstOrDefault()?.Url;
-            if (string.IsNullOrWhiteSpace(streamUrl))
+            var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cancellationToken).ConfigureAwait(false);
+            if (resolved == null)
             {
                 return null;
             }
 
-            var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
-                .Where(s => !string.IsNullOrWhiteSpace(s.Url))
-                .ToList();
-
+            var (streamUrl, subs, bestVideoIdx) = resolved.Value;
             var partPath = $"{cachePath}.part";
-            var ffmpegPath = File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
-            var psi = new ProcessStartInfo
-            {
-                FileName = ffmpegPath,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            psi.ArgumentList.Add("-v");
-            psi.ArgumentList.Add("error");
-            psi.ArgumentList.Add("-y");
-            psi.ArgumentList.Add("-fflags");
-            psi.ArgumentList.Add("+genpts");
-            psi.ArgumentList.Add("-i");
-            psi.ArgumentList.Add(streamUrl);
-
-            foreach (var sub in subs)
-            {
-                psi.ArgumentList.Add("-i");
-                psi.ArgumentList.Add(sub.Url);
-            }
-
-            var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
-
-            psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add($"0:v:{bestVideoIdx}");
-            psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add("0:a?");
-            for (var i = 0; i < subs.Count; i++)
-            {
-                psi.ArgumentList.Add("-map");
-                psi.ArgumentList.Add($"{i + 1}:s:0?");
-            }
-
-            psi.ArgumentList.Add("-c:v");
-            psi.ArgumentList.Add("copy");
-            psi.ArgumentList.Add("-c:a");
-            psi.ArgumentList.Add("copy");
-            psi.ArgumentList.Add("-c:s");
-            psi.ArgumentList.Add("srt");
-
-            var defaultSubIdx = subs.FindIndex(s => ConsumetMetadataEnricher.MapSubtitleLanguage(s.Lang ?? string.Empty) == "deu");
-            if (defaultSubIdx < 0 && subs.Count > 0)
-            {
-                defaultSubIdx = 0;
-            }
-
-            for (var i = 0; i < subs.Count; i++)
-            {
-                var label = string.IsNullOrWhiteSpace(subs[i].Lang) ? $"Subtitle {i + 1}" : subs[i].Lang!.Trim();
-                var langCode = ConsumetMetadataEnricher.MapSubtitleLanguage(label);
-                psi.ArgumentList.Add($"-metadata:s:s:{i}");
-                psi.ArgumentList.Add($"language={langCode}");
-                psi.ArgumentList.Add($"-metadata:s:s:{i}");
-                psi.ArgumentList.Add($"title={label}");
-                psi.ArgumentList.Add($"-disposition:s:{i}");
-                psi.ArgumentList.Add(i == defaultSubIdx ? "default" : "0");
-            }
-
-            psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add("matroska");
-            psi.ArgumentList.Add(partPath);
+            var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, partPath);
 
             using var proc = Process.Start(psi);
             if (proc == null)
@@ -161,6 +157,111 @@ internal static class MkvRemuxHelper
         {
             gate.Release();
         }
+    }
+
+    private static async Task<(string StreamUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)?> ResolveFfmpegInputsAsync(
+        string consumetBaseUrl,
+        string provider,
+        string episodeId,
+        CancellationToken cancellationToken)
+    {
+        var baseUrl = consumetBaseUrl.TrimEnd('/');
+        var watchUrl = $"{baseUrl}/anime/{Uri.EscapeDataString(provider)}/watch/{Uri.EscapeDataString(episodeId)}";
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+        var json = await http.GetStringAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+        var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+        var streamUrl = watch?.Sources?.FirstOrDefault(s => s.IsM3U8)?.Url ?? watch?.Sources?.FirstOrDefault()?.Url;
+        if (string.IsNullOrWhiteSpace(streamUrl))
+        {
+            return null;
+        }
+
+        var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Url))
+            .ToList();
+        var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
+        return (streamUrl, subs, bestVideoIdx);
+    }
+
+    private static ProcessStartInfo BuildFfmpegProcessStartInfo(
+        string streamUrl,
+        IReadOnlyList<ConsumetSubtitle> subs,
+        int bestVideoIdx,
+        string outputTarget)
+    {
+        var ffmpegPath = File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
+        var psi = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        psi.ArgumentList.Add("-v");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-y");
+        psi.ArgumentList.Add("-fflags");
+        psi.ArgumentList.Add("+genpts");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(streamUrl);
+
+        foreach (var sub in subs)
+        {
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(sub.Url);
+        }
+
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add($"0:v:{bestVideoIdx}");
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:a?");
+        for (var i = 0; i < subs.Count; i++)
+        {
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add($"{i + 1}:s:0?");
+        }
+
+        psi.ArgumentList.Add("-c:v");
+        psi.ArgumentList.Add("copy");
+        psi.ArgumentList.Add("-c:a");
+        psi.ArgumentList.Add("copy");
+        psi.ArgumentList.Add("-c:s");
+        psi.ArgumentList.Add("srt");
+
+        var defaultSubIdx = -1;
+        for (var i = 0; i < subs.Count; i++)
+        {
+            if (ConsumetMetadataEnricher.MapSubtitleLanguage(subs[i].Lang ?? string.Empty) == "deu")
+            {
+                defaultSubIdx = i;
+                break;
+            }
+        }
+
+        if (defaultSubIdx < 0 && subs.Count > 0)
+        {
+            defaultSubIdx = 0;
+        }
+
+        for (var i = 0; i < subs.Count; i++)
+        {
+            var label = string.IsNullOrWhiteSpace(subs[i].Lang) ? $"Subtitle {i + 1}" : subs[i].Lang!.Trim();
+            var langCode = ConsumetMetadataEnricher.MapSubtitleLanguage(label);
+            psi.ArgumentList.Add($"-metadata:s:s:{i}");
+            psi.ArgumentList.Add($"language={langCode}");
+            psi.ArgumentList.Add($"-metadata:s:s:{i}");
+            psi.ArgumentList.Add($"title={label}");
+            psi.ArgumentList.Add($"-disposition:s:{i}");
+            psi.ArgumentList.Add(i == defaultSubIdx ? "default" : "0");
+        }
+
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("matroska");
+        psi.ArgumentList.Add(outputTarget);
+        return psi;
     }
 
     private static async Task<int> ResolveBestVideoStreamIndexAsync(HttpClient http, string masterM3u8Url, CancellationToken cancellationToken)

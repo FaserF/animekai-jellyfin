@@ -108,7 +108,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         continue;
                     }
 
-                    var showTitle = info.GetPrimaryTitle();
+                    var rawShowTitle = info.GetPrimaryTitle();
+                    var (showTitle, seasonNumber) = AnimeStorageMigration.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
                     var safeTitle = Sanitize(showTitle);
                     var probeTvDir = Path.Combine(
                         string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
@@ -170,7 +171,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         continue;
                     }
 
-                    var seasonFolder = "Season 01";
+                    var seasonFolder = $"Season {seasonNumber:D2}";
                     var targetSeasonDir = Path.Combine(targetShowDir, seasonFolder);
                     Directory.CreateDirectory(targetSeasonDir);
                     var writeDir = targetSeasonDir;
@@ -183,7 +184,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         enriched?.Episodes.TryGetValue(ep.Number, out epMeta);
 
                         var epTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title : rawEpTitle;
-                        var fileNameBase = $"{safeTitle} - S01E{ep.Number:D2} - {Sanitize(rawEpTitle)}";
+                        var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{ep.Number:D2} - {Sanitize(rawEpTitle)}";
 
                         var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                         var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
@@ -201,7 +202,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
                                 epTitle,
                                 displayShowTitle,
-                                1,
+                                seasonNumber,
                                 ep.Number,
                                 !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
                                 !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),

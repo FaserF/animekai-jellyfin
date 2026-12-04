@@ -420,14 +420,27 @@ public class AnimeController : ControllerBase
         }
 
         var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl;
-        var cachePath = await MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, _logger, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(cachePath) || !System.IO.File.Exists(cachePath))
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+
+        var cachePath = MkvRemuxHelper.GetConsumetCachePath(consumetUrl is not null ? provider : provider, episodeId);
+        if (System.IO.File.Exists(cachePath))
         {
-            return StatusCode(StatusCodes.Status502BadGateway);
+            return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
         }
 
-        Response.Headers["Access-Control-Allow-Origin"] = "*";
-        return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
+        if (HttpMethods.IsHead(Request.Method))
+        {
+            Response.ContentType = "video/x-matroska";
+            return Ok();
+        }
+
+        // Kick off background cache remux for future seeks, while immediately streaming live MKV so playback starts in <2s
+        _ = Task.Run(() => MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, _logger, CancellationToken.None));
+
+        Response.StatusCode = StatusCodes.Status200OK;
+        Response.ContentType = "video/x-matroska";
+        await MkvRemuxHelper.StreamConsumetLiveMkvAsync(consumetUrl, provider, episodeId, Response.Body, _logger, cancellationToken).ConfigureAwait(false);
+        return new EmptyResult();
     }
 
     /// <summary>
