@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -43,93 +44,90 @@ public class RezeroApiClient : IRezeroApiClient
     }
 
     /// <inheritdoc />
-    public async Task<VideosResponse?> GetArcsAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await _httpClient.GetAsync("juicy_prototype/videos.json", cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<VideosResponse>(json, _jsonOptions);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to retrieve arcs from videos.json");
-            return null;
-        }
-    }
+    public Task<VideosResponse?> GetArcsAsync(CancellationToken cancellationToken = default) =>
+        FetchJsonWithCacheAsync<VideosResponse>("juicy_prototype/videos.json", "videos", cancellationToken);
 
     /// <inheritdoc />
-    public async Task<EpisodeDataResponse?> GetArcEpisodesAsync(string arcId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var endpoint = $"episodes/{arcId}.json";
-            var response = await _httpClient.GetAsync(endpoint, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<EpisodeDataResponse>(json, _jsonOptions);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to retrieve episode data for arc '{ArcId}'", arcId);
-            return null;
-        }
-    }
+    public Task<EpisodeDataResponse?> GetArcEpisodesAsync(string arcId, CancellationToken cancellationToken = default) =>
+        FetchJsonWithCacheAsync<EpisodeDataResponse>($"episodes/{arcId}.json", $"ep_{arcId}", cancellationToken);
 
     /// <inheritdoc />
-    public async Task<UpdatesResponse?> GetUpdatesAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await _httpClient.GetAsync("juicy_prototype/updates.json", cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<UpdatesResponse>(json, _jsonOptions);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to retrieve updates from updates.json");
-            return null;
-        }
-    }
+    public Task<UpdatesResponse?> GetUpdatesAsync(CancellationToken cancellationToken = default) =>
+        FetchJsonWithCacheAsync<UpdatesResponse>("juicy_prototype/updates.json", "updates", cancellationToken);
 
     /// <inheritdoc />
-    public async Task<TorrentManifestDto?> GetTorrentManifestAsync(CancellationToken cancellationToken = default)
+    public Task<TorrentManifestDto?> GetTorrentManifestAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var torrentsBase = EnsureTrailingSlash(Plugin.Instance?.Configuration?.TorrentsBaseUrl, DefaultTorrentsBaseUrl);
-            var response = await _httpClient.GetAsync($"{torrentsBase}torrents.json", cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+        var torrentsBase = EnsureTrailingSlash(Plugin.Instance?.Configuration?.TorrentsBaseUrl, DefaultTorrentsBaseUrl);
+        return FetchJsonWithCacheAsync<TorrentManifestDto>($"{torrentsBase}torrents.json", "torrents", cancellationToken);
+    }
 
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<TorrentManifestDto>(json, _jsonOptions);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    private async Task<T?> FetchJsonWithCacheAsync<T>(string endpoint, string cacheKey, CancellationToken cancellationToken) where T : class
+    {
+        const string cacheDir = "/tmp/animekai-rezero-cache";
+        var cachePath = Path.Combine(cacheDir, $"{cacheKey}.json");
+
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            throw;
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+                using var response = await _httpClient.GetAsync(endpoint, timeoutCts.Token).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    var json = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+                    try
+                    {
+                        Directory.CreateDirectory(cacheDir);
+                        await File.WriteAllTextAsync(cachePath, json, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _logger.LogDebug("Could not write Re:Zero cache {Path}: {Msg}", cachePath, ex.Message);
+                    }
+
+                    return JsonSerializer.Deserialize<T>(json, _jsonOptions);
+                }
+
+                if ((int)response.StatusCode != 429 && (int)response.StatusCode < 500)
+                {
+                    break;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (attempt == 0)
+            {
+                _logger.LogDebug("Transient error fetching {Endpoint}: {Message}; retrying.", endpoint, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Re:Zero upstream {Endpoint} unavailable ({Message}); falling back to local cache.", endpoint, ex.Message);
+            }
+
+            if (attempt == 0)
+            {
+                await Task.Delay(400, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (Exception ex)
+
+        if (File.Exists(cachePath))
         {
-            _logger.LogWarning(ex, "Could not retrieve torrents.json catalog");
-            return null;
+            try
+            {
+                var cachedJson = await File.ReadAllTextAsync(cachePath, cancellationToken).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<T>(cachedJson, _jsonOptions);
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                _logger.LogDebug("Ignoring stale Re:Zero cache {Path}: {Msg}", cachePath, ex.Message);
+            }
         }
+
+        return null;
     }
 
     /// <inheritdoc />
