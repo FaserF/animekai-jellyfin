@@ -108,7 +108,8 @@ internal sealed record EnrichedSeriesMeta(
     bool IsMovie = false,
     string? Format = null,
     string? ParentSeriesTitle = null,
-    int? SequelNumber = null);
+    int? SequelNumber = null,
+    int? MalId = null);
 
 /// <summary>
 /// Enriches Consumet anime series and episodes with AniList + ani.zip metadata
@@ -120,6 +121,7 @@ internal static class ConsumetMetadataEnricher
         query ($search: String) {
           Media(search: $search, type: ANIME) {
             id
+            idMal
             format
             title { english romaji native }
             description(asHtml: false)
@@ -140,6 +142,74 @@ internal static class ConsumetMetadataEnricher
           }
         }
         """;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime FetchedUtc, ConsumetWatchResponse Watch)> WatchCache = new();
+
+    internal static async Task<ConsumetWatchResponse?> FetchWatchMetadataAsync(
+        HttpClient httpClient,
+        string strmUrl,
+        string? consumetApiUrl,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        string watchUrl;
+        var m3u8Match = System.Text.RegularExpressions.Regex.Match(
+            strmUrl,
+            @"^(https?://[^/]+)/anime/([^/]+)/stream/([^/]+)/master\.m3u8",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (m3u8Match.Success)
+        {
+            watchUrl = $"{m3u8Match.Groups[1].Value}/anime/{m3u8Match.Groups[2].Value}/watch/{Uri.EscapeDataString(m3u8Match.Groups[3].Value)}";
+        }
+        else
+        {
+            var mkvMatch = System.Text.RegularExpressions.Regex.Match(
+                strmUrl,
+                @"/AnimeKai/Stream/consumet/([^/]+)/([^/]+)\.mkv",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!mkvMatch.Success)
+            {
+                return null;
+            }
+
+            var baseUrl = string.IsNullOrWhiteSpace(consumetApiUrl) ? "http://consumet-proxy:3000/" : (consumetApiUrl.EndsWith('/') ? consumetApiUrl : consumetApiUrl + "/");
+            watchUrl = $"{baseUrl}anime/{mkvMatch.Groups[1].Value}/watch/{Uri.EscapeDataString(mkvMatch.Groups[2].Value)}";
+        }
+
+        if (WatchCache.TryGetValue(watchUrl, out var cached) && (DateTime.UtcNow - cached.FetchedUtc).TotalMinutes < 30)
+        {
+            return cached.Watch;
+        }
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(6));
+            var res = await httpClient.GetAsync(watchUrl, cts.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var json = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            if (watch != null)
+            {
+                WatchCache[watchUrl] = (DateTime.UtcNow, watch);
+            }
+
+            return watch;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not fetch Consumet watch metadata from {Url}", watchUrl);
+            return null;
+        }
+    }
 
     internal static async Task<EnrichedSeriesMeta?> FetchAsync(
         HttpClient httpClient,
@@ -178,6 +248,7 @@ internal static class ConsumetMetadataEnricher
             }
 
             var alId = mediaEl.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out var idVal) ? idVal : 0;
+            int? malId = mediaEl.TryGetProperty("idMal", out var malEl) && malEl.TryGetInt32(out var malVal) && malVal > 0 ? malVal : null;
             var alFormat = GetStr(mediaEl, "format");
             var isMovie = string.Equals(alFormat, "MOVIE", StringComparison.OrdinalIgnoreCase);
 
@@ -273,7 +344,9 @@ internal static class ConsumetMetadataEnricher
                 episodes,
                 isMovie,
                 alFormat,
-                parentTitle);
+                parentTitle,
+                null,
+                malId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

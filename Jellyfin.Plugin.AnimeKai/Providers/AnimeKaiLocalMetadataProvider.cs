@@ -115,9 +115,9 @@ internal static class AnimeKaiNfoReader
             changed = true;
         }
 
-        if (item is Series series)
+        if (item is Series or Movie)
         {
-            changed |= ApplySeriesFields(series, root);
+            changed |= ApplySeriesAndMovieFields(item, root);
         }
         else if (item is Season season)
         {
@@ -189,35 +189,39 @@ internal static class AnimeKaiNfoReader
         return changed;
     }
 
-    private static bool ApplySeriesFields(Series series, XElement root)
+    private static bool ApplySeriesAndMovieFields(BaseItem item, XElement root)
     {
         var changed = false;
 
         var ratingText = root.Element("ratings")?.Element("rating")?.Element("value")?.Value?.Trim();
         if (float.TryParse(ratingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var rating) &&
             rating > 0 &&
-            (!series.CommunityRating.HasValue || Math.Abs(series.CommunityRating.Value - rating) > 0.01f))
+            (!item.CommunityRating.HasValue || Math.Abs(item.CommunityRating.Value - rating) > 0.01f))
         {
-            series.CommunityRating = rating;
+            item.CommunityRating = rating;
             changed = true;
         }
 
-        series.ProviderIds ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        changed |= SyncProviderId(series.ProviderIds, "Tvdb", root.Element("tvdbid")?.Value?.Trim());
-        changed |= SyncProviderId(series.ProviderIds, "Imdb", root.Element("imdbid")?.Value?.Trim());
-        changed |= SyncProviderId(series.ProviderIds, "Tmdb", root.Element("tmdbid")?.Value?.Trim());
+        item.ProviderIds ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (item is Series)
+        {
+            changed |= SyncProviderId(item.ProviderIds, "Tvdb", root.Element("tvdbid")?.Value?.Trim());
+        }
+
+        changed |= SyncProviderId(item.ProviderIds, "Imdb", root.Element("imdbid")?.Value?.Trim());
+        changed |= SyncProviderId(item.ProviderIds, "Tmdb", root.Element("tmdbid")?.Value?.Trim());
 
         var genres = root.Elements("genre").Select(e => e.Value.Trim()).Where(v => !string.IsNullOrEmpty(v)).ToArray();
-        if (genres.Length > 0 && (series.Genres == null || !series.Genres.SequenceEqual(genres, StringComparer.Ordinal)))
+        if (genres.Length > 0 && (item.Genres == null || !item.Genres.SequenceEqual(genres, StringComparer.Ordinal)))
         {
-            series.Genres = genres;
+            item.Genres = genres;
             changed = true;
         }
 
         var studio = root.Element("studio")?.Value?.Trim();
-        if (!string.IsNullOrWhiteSpace(studio) && (series.Studios == null || !series.Studios.Contains(studio, StringComparer.Ordinal)))
+        if (!string.IsNullOrWhiteSpace(studio) && (item.Studios == null || !item.Studios.Contains(studio, StringComparer.Ordinal)))
         {
-            series.Studios = new[] { studio };
+            item.Studios = new[] { studio };
             changed = true;
         }
 

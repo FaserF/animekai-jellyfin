@@ -297,21 +297,10 @@ internal static class MkvRemuxHelper
         }
         psi.ArgumentList.Add("-c:s");
         psi.ArgumentList.Add("srt");
-
-        var defaultSubIdx = -1;
-        for (var i = 0; i < subs.Count; i++)
-        {
-            if (ConsumetMetadataEnricher.MapSubtitleLanguage(subs[i].Lang ?? string.Empty) == "deu")
-            {
-                defaultSubIdx = i;
-                break;
-            }
-        }
-
-        if (defaultSubIdx < 0 && subs.Count > 0)
-        {
-            defaultSubIdx = 0;
-        }
+        psi.ArgumentList.Add("-metadata:s:a:0");
+        psi.ArgumentList.Add("language=jpn");
+        psi.ArgumentList.Add("-metadata:s:a:0");
+        psi.ArgumentList.Add("title=Japanese");
 
         for (var i = 0; i < subs.Count; i++)
         {
@@ -322,7 +311,7 @@ internal static class MkvRemuxHelper
             psi.ArgumentList.Add($"-metadata:s:s:{i}");
             psi.ArgumentList.Add($"title={label}");
             psi.ArgumentList.Add($"-disposition:s:{i}");
-            psi.ArgumentList.Add(i == defaultSubIdx ? "default" : "0");
+            psi.ArgumentList.Add("0");
         }
 
         psi.ArgumentList.Add("-f");

@@ -157,8 +157,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                                       (!existingNfoText.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
                                        !existingNfoText.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase));
 
-                    EnrichedSeriesMeta? enriched = needsEnrich
-                        ? await ConsumetMetadataEnricher.FetchAsync(_httpClient, showTitle, _logger, cancellationToken).ConfigureAwait(false)
+                    EnrichedSeriesMeta? enriched = (needsEnrich || seasonNumber > 1 || episodeOffset > 0)
+                        ? await ConsumetMetadataEnricher.FetchAsync(_httpClient, rawShowTitle, _logger, cancellationToken).ConfigureAwait(false)
                         : null;
 
                     var isMovie = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
@@ -208,10 +208,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
-                        EnrichedEpisodeMeta? epMeta = null;
-                        enriched?.Episodes.TryGetValue(ep.Number, out epMeta);
-
                         var effectiveEpNum = ep.Number + episodeOffset;
+                        EnrichedEpisodeMeta? epMeta = null;
+                        if (enriched?.Episodes.TryGetValue(ep.Number, out epMeta) != true && effectiveEpNum != ep.Number)
+                        {
+                            enriched?.Episodes.TryGetValue(effectiveEpNum, out epMeta);
+                        }
+
                         var epTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title : rawEpTitle;
                         var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{effectiveEpNum:D2} - {Sanitize(rawEpTitle)}";
 
@@ -267,7 +270,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
     /// <inheritdoc />
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(BaseItem item, CancellationToken cancellationToken)
     {
-        if (item is not Episode || string.IsNullOrWhiteSpace(item.Path) ||
+        if ((item is not Episode && item is not MediaBrowser.Controller.Entities.Movies.Movie) ||
+            string.IsNullOrWhiteSpace(item.Path) ||
             !item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(item.Path))
         {
@@ -276,7 +280,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
         var strmUrl = (await File.ReadAllTextAsync(item.Path, cancellationToken).ConfigureAwait(false)).Trim();
         if (string.IsNullOrWhiteSpace(strmUrl) ||
-            !strmUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
+            (!strmUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase) &&
+             !strmUrl.Contains("/AnimeKai/Stream/consumet/", StringComparison.OrdinalIgnoreCase)))
         {
             return Array.Empty<MediaSourceInfo>();
         }
@@ -301,7 +306,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             }
         };
 
-        var watch = await TryFetchWatchForStreamAsync(strmUrl, cancellationToken).ConfigureAwait(false);
+        var watch = await ConsumetMetadataEnricher.FetchWatchMetadataAsync(_httpClient, strmUrl, Plugin.Instance?.Configuration?.ConsumetApiUrl, _logger, cancellationToken).ConfigureAwait(false);
         if (watch?.Subtitles != null)
         {
             var idx = 2;
@@ -358,16 +363,18 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             }
         }
 
+        var defaultRuntimeTicks = item.RunTimeTicks ?? TimeSpan.FromMinutes(item is MediaBrowser.Controller.Entities.Movies.Movie ? 105 : 24).Ticks;
         if (sources.Count == 0)
         {
             sources.Add(new MediaSourceInfo
             {
                 Id = $"{item.Id:N}_consumet",
-                Name = "Consumet HLS Gateway (Adaptive)",
+                Name = "AnimeKai Consumet Stream (1080p)",
                 Path = strmUrl,
                 Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
-                Container = "hls",
+                Container = strmUrl.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase) ? "mkv" : "hls",
                 Bitrate = 8000000,
+                RunTimeTicks = defaultRuntimeTicks,
                 IsRemote = true,
                 SupportsDirectPlay = false,
                 SupportsDirectStream = true,
@@ -378,54 +385,6 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         }
 
         return sources;
-    }
-
-    private async Task<ConsumetWatchResponse?> TryFetchWatchForStreamAsync(string strmUrl, CancellationToken cancellationToken)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(
-            strmUrl,
-            @"^(https?://[^/]+)/anime/([^/]+)/stream/([^/]+)/master\.m3u8",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!match.Success)
-        {
-            return null;
-        }
-
-        var watchUrl = $"{match.Groups[1].Value}/anime/{match.Groups[2].Value}/watch/{Uri.EscapeDataString(match.Groups[3].Value)}";
-        if (WatchCache.TryGetValue(watchUrl, out var cached) &&
-            (DateTime.UtcNow - cached.FetchedUtc).TotalMinutes < 30)
-        {
-            return cached.Watch;
-        }
-
-        try
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(6));
-            var res = await _httpClient.GetAsync(watchUrl, cts.Token).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
-            {
-                return null;
-            }
-
-            var json = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-            if (watch != null)
-            {
-                WatchCache[watchUrl] = (DateTime.UtcNow, watch);
-            }
-
-            return watch;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Could not fetch Consumet watch metadata from {Url}", watchUrl);
-            return null;
-        }
     }
 
     private async Task<HttpResponseMessage?> SendWithRetryAsync(string url, int maxAttempts, CancellationToken cancellationToken)
