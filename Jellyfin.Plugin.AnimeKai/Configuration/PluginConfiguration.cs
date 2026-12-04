@@ -334,6 +334,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string ConsumetSubscribedShows { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets the default audio preference for Consumet streams ("dub" [Default: English Dub] or "sub" [Japanese]).
+    /// </summary>
+    public string ConsumetPreferredAudio { get; set; } = "dub";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether subtitles should be enabled by default on Consumet streams (default: false).
+    /// </summary>
+    public bool ConsumetEnableSubtitlesByDefault { get; set; } = false;
+
     // ==========================================
     // Seerr Integration & User Request Portal
     // ==========================================

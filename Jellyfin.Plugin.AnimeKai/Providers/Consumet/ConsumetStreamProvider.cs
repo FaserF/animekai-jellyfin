@@ -333,8 +333,11 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             }
         };
 
-        var watch = await ConsumetMetadataEnricher.FetchWatchMetadataAsync(_httpClient, strmUrl, Plugin.Instance?.Configuration?.ConsumetApiUrl, _logger, cancellationToken).ConfigureAwait(false);
+        var cfg = Plugin.Instance?.Configuration;
+        var watch = await ConsumetMetadataEnricher.FetchWatchMetadataAsync(_httpClient, strmUrl, cfg?.ConsumetApiUrl, _logger, cancellationToken).ConfigureAwait(false);
         var hasDub = !string.IsNullOrWhiteSpace(watch?.DubUrl);
+        var preferDub = !string.Equals(cfg?.ConsumetPreferredAudio, "sub", StringComparison.OrdinalIgnoreCase);
+        var defaultSubs = cfg?.ConsumetEnableSubtitlesByDefault == true;
 
         var subStreams = new List<MediaStream>();
         if (watch?.Subtitles != null)
@@ -348,17 +351,18 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 }
 
                 var label = string.IsNullOrWhiteSpace(sub.Lang) ? "English" : sub.Lang.Trim();
+                var langCode = ConsumetMetadataEnricher.MapSubtitleLanguage(label);
                 subStreams.Add(new MediaStream
                 {
                     Type = MediaStreamType.Subtitle,
                     Index = idx++,
                     Codec = "vtt",
-                    Language = ConsumetMetadataEnricher.MapSubtitleLanguage(label),
+                    Language = langCode,
                     Title = label,
                     IsExternal = true,
                     DeliveryMethod = MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External,
                     DeliveryUrl = $"/AnimeKai/ConsumetSub?url={Uri.EscapeDataString(sub.Url)}",
-                    IsDefault = false
+                    IsDefault = defaultSubs && string.Equals(langCode, "eng", StringComparison.OrdinalIgnoreCase)
                 });
             }
         }
@@ -368,26 +372,26 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             ? TimeSpan.FromSeconds(watch.DurationSeconds.Value).Ticks
             : item.RunTimeTicks ?? TimeSpan.FromMinutes(item is MediaBrowser.Controller.Entities.Movies.Movie ? 105 : 24).Ticks;
 
-        var sources = new List<MediaSourceInfo>
+        MediaSourceInfo MakeSource(string suffix, string name, string path, List<MediaStream> streams) => new()
         {
-            new()
-            {
-                Id = $"{item.Id:N}_consumet_sub",
-                Name = "Japanese (Sub)",
-                Path = strmUrl,
-                Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
-                Container = strmUrl.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase) ? "mkv" : "hls",
-                Bitrate = 8000000,
-                RunTimeTicks = defaultRuntimeTicks,
-                IsRemote = true,
-                SupportsDirectPlay = true,
-                SupportsDirectStream = true,
-                SupportsTranscoding = true,
-                SupportsProbing = false,
-                MediaStreams = mediaStreams
-            }
+            Id = $"{item.Id:N}_consumet_{suffix}",
+            Name = name,
+            Path = path,
+            Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
+            Container = strmUrl.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase) ? "mkv" : "hls",
+            Bitrate = 8000000,
+            RunTimeTicks = defaultRuntimeTicks,
+            IsRemote = true,
+            SupportsDirectPlay = true,
+            SupportsDirectStream = true,
+            SupportsTranscoding = true,
+            SupportsProbing = false,
+            MediaStreams = streams
         };
 
+        var sep = strmUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
+        var subSource = MakeSource("sub", "Japanese (Sub)", $"{strmUrl}{sep}category=sub", mediaStreams);
+        var sources = new List<MediaSourceInfo>();
         if (hasDub)
         {
             var dubStreams = new List<MediaStream>
@@ -396,23 +400,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Language = "eng", Title = "English (Dub)", IsDefault = true }
             };
             dubStreams.AddRange(subStreams);
-            var dubPath = strmUrl + (strmUrl.Contains('?', StringComparison.Ordinal) ? "&category=dub" : "?category=dub");
-            sources.Add(new MediaSourceInfo
-            {
-                Id = $"{item.Id:N}_consumet_dub",
-                Name = "English (Dub)",
-                Path = dubPath,
-                Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
-                Container = strmUrl.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase) ? "mkv" : "hls",
-                Bitrate = 8000000,
-                RunTimeTicks = defaultRuntimeTicks,
-                IsRemote = true,
-                SupportsDirectPlay = true,
-                SupportsDirectStream = true,
-                SupportsTranscoding = true,
-                SupportsProbing = false,
-                MediaStreams = dubStreams
-            });
+            var dubSource = MakeSource("dub", "English (Dub)", $"{strmUrl}{sep}category=dub", dubStreams);
+            sources.Add(preferDub ? dubSource : subSource);
+            sources.Add(preferDub ? subSource : dubSource);
+        }
+        else
+        {
+            sources.Add(subSource);
         }
 
         return sources;

@@ -423,7 +423,10 @@ public class AnimeController : ControllerBase
             return BadRequest();
         }
 
-        var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
+        var defaultCat = string.Equals(Config.ConsumetPreferredAudio, "sub", StringComparison.OrdinalIgnoreCase) ? "sub" : "dub";
+        var cat = string.IsNullOrWhiteSpace(category)
+            ? defaultCat
+            : (string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub");
         var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl!;
         Response.Headers["Access-Control-Allow-Origin"] = "*";
 

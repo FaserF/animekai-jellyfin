@@ -267,6 +267,19 @@
                                     <option value="animepahe">AnimePahe (Multi-quality)</option>
                                 </select>
                             </div>
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="selectConsumetPreferredAudio">Default Audio</label>
+                                <select is="emby-select" id="selectConsumetPreferredAudio" name="ConsumetPreferredAudio" class="emby-select">
+                                    <option value="dub">English (Dub) [Default]</option>
+                                    <option value="sub">Japanese (Sub)</option>
+                                </select>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkConsumetDefaultSubtitles" name="ConsumetEnableSubtitlesByDefault" />
+                                    <span>Enable Subtitles by Default</span>
+                                </label>
+                            </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="txtConsumetAnimeSlugs">Subscribed Anime Slugs</label>
                                 <input is="emby-input" type="text" id="txtConsumetAnimeSlugs" name="ConsumetAnimeSlugs" class="emby-input" placeholder="steinsgate, chainsaw-man" />
@@ -400,6 +413,8 @@
                     page.querySelector("#selectConsumetIntegrationMode").value = config.ConsumetIntegrationMode || "DedicatedLibrary";
                     page.querySelector("#txtConsumetApiUrl").value = config.ConsumetApiUrl || "http://consumet-proxy:3000";
                     page.querySelector("#selectConsumetProvider").value = config.ConsumetProvider || "hianime";
+                    page.querySelector("#selectConsumetPreferredAudio").value = config.ConsumetPreferredAudio || "dub";
+                    page.querySelector("#chkConsumetDefaultSubtitles").checked = config.ConsumetEnableSubtitlesByDefault === true;
                     page.querySelector("#txtConsumetAnimeSlugs").value = config.ConsumetSubscribedShows || "";
 
                     // Seerr
@@ -528,6 +543,8 @@
                         config.ConsumetIntegrationMode = page.querySelector("#selectConsumetIntegrationMode").value;
                         config.ConsumetApiUrl = page.querySelector("#txtConsumetApiUrl").value.trim();
                         config.ConsumetProvider = page.querySelector("#selectConsumetProvider").value;
+                        config.ConsumetPreferredAudio = page.querySelector("#selectConsumetPreferredAudio").value || "dub";
+                        config.ConsumetEnableSubtitlesByDefault = page.querySelector("#chkConsumetDefaultSubtitles").checked;
                         config.ConsumetSubscribedShows = page.querySelector("#txtConsumetAnimeSlugs").value.trim();
 
                         // Seerr
