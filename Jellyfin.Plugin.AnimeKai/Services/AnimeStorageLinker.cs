@@ -121,6 +121,8 @@ internal static class AnimeStorageLinker
         {
             var virtualFolders = libraryManager.GetVirtualFolders() ?? new List<VirtualFolderInfo>();
             var normalizedStorage = Path.TrimEndingDirectorySeparator(Path.GetFullPath(storageRoot));
+            var normalizedTvRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ResolveTvStorageRoot(storageRoot)));
+            var normalizedMoviesRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ResolveMoviesStorageRoot(storageRoot)));
 
             foreach (var vf in virtualFolders.Where(v => string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase)))
             {
@@ -128,7 +130,13 @@ internal static class AnimeStorageLinker
                 {
                     if (string.IsNullOrWhiteSpace(loc) || !Directory.Exists(loc)) continue;
                     var normalizedLoc = Path.TrimEndingDirectorySeparator(Path.GetFullPath(loc));
-                    if (string.Equals(normalizedLoc, normalizedStorage, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(normalizedLoc, normalizedStorage, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(normalizedLoc, normalizedTvRoot, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(normalizedLoc, normalizedMoviesRoot, StringComparison.OrdinalIgnoreCase) ||
+                        normalizedLoc.StartsWith(normalizedStorage + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
                     // Clean Re:Zero Season 00 symlink from other library locations
                     try

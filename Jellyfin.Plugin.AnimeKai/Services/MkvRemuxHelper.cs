@@ -19,6 +19,7 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 internal static class MkvRemuxHelper
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)> InputCache = new();
 
     internal static string GetConsumetCachePath(string provider, string episodeId)
     {
@@ -171,23 +172,73 @@ internal static class MkvRemuxHelper
         string episodeId,
         CancellationToken cancellationToken)
     {
-        var baseUrl = consumetBaseUrl.TrimEnd('/');
-        var watchUrl = $"{baseUrl}/anime/{Uri.EscapeDataString(provider)}/watch/{Uri.EscapeDataString(episodeId)}";
-
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-        var json = await http.GetStringAsync(watchUrl, cancellationToken).ConfigureAwait(false);
-        var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-        var streamUrl = watch?.Sources?.FirstOrDefault(s => s.IsM3U8)?.Url ?? watch?.Sources?.FirstOrDefault()?.Url;
-        if (string.IsNullOrWhiteSpace(streamUrl))
+        var cacheKey = $"{provider}_{episodeId}";
+        if (InputCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
-            return null;
+            return (cached.StreamUrl, cached.Subs, cached.BestVideoIdx);
         }
 
-        var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
-            .Where(s => !string.IsNullOrWhiteSpace(s.Url))
-            .ToList();
-        var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
-        return (streamUrl, subs, bestVideoIdx);
+        var gate = RemuxLocks.GetOrAdd($"i_{cacheKey}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (InputCache.TryGetValue(cacheKey, out cached) && cached.ExpiresUtc > DateTime.UtcNow)
+            {
+                return (cached.StreamUrl, cached.Subs, cached.BestVideoIdx);
+            }
+
+            var baseUrl = consumetBaseUrl.TrimEnd('/');
+            var watchUrl = $"{baseUrl}/anime/{Uri.EscapeDataString(provider)}/watch/{Uri.EscapeDataString(episodeId)}";
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+            string? json = null;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                try
+                {
+                    using var resp = await http.GetAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+
+                    if ((int)resp.StatusCode != 429 && (int)resp.StatusCode < 500)
+                    {
+                        return null;
+                    }
+                }
+                catch (HttpRequestException) when (attempt == 0)
+                {
+                    // Retry once after brief backoff
+                }
+
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            var streamUrl = watch?.Sources?.FirstOrDefault(s => s.IsM3U8)?.Url ?? watch?.Sources?.FirstOrDefault()?.Url;
+            if (string.IsNullOrWhiteSpace(streamUrl))
+            {
+                return null;
+            }
+
+            var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
+                .Where(s => !string.IsNullOrWhiteSpace(s.Url))
+                .ToList();
+            var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
+            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, subs, bestVideoIdx);
+            return (streamUrl, subs, bestVideoIdx);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private static ProcessStartInfo BuildFfmpegProcessStartInfo(
