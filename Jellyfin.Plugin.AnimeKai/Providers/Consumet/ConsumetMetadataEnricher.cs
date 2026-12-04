@@ -494,22 +494,25 @@ internal static class ConsumetMetadataEnricher
 
     internal static string MapSubtitleLanguage(string label)
     {
-        if (label.Contains("German", StringComparison.OrdinalIgnoreCase) || label.Contains("Deutsch", StringComparison.OrdinalIgnoreCase))
-        {
-            return "deu";
-        }
-
-        if (label.Contains("Spanish", StringComparison.OrdinalIgnoreCase))
-        {
-            return "spa";
-        }
-
-        if (label.Contains("French", StringComparison.OrdinalIgnoreCase))
-        {
-            return "fra";
-        }
-
-        return "eng";
+        var l = label.ToLowerInvariant();
+        if (l.Contains("german") || l.Contains("deutsch")) return "deu";
+        if (l.Contains("spanish") || l.Contains("español") || l.Contains("espanol")) return "spa";
+        if (l.Contains("french") || l.Contains("français") || l.Contains("francais")) return "fra";
+        if (l.Contains("arabic") || l.Contains("العربية")) return "ara";
+        if (l.Contains("italian") || l.Contains("italiano")) return "ita";
+        if (l.Contains("portuguese") || l.Contains("português") || l.Contains("portugues")) return "por";
+        if (l.Contains("russian") || l.Contains("русский")) return "rus";
+        if (l.Contains("japanese") || l.Contains("nihongo")) return "jpn";
+        if (l.Contains("korean")) return "kor";
+        if (l.Contains("chinese")) return "zho";
+        if (l.Contains("turkish")) return "tur";
+        if (l.Contains("polish")) return "pol";
+        if (l.Contains("dutch")) return "nld";
+        if (l.Contains("indonesian")) return "ind";
+        if (l.Contains("vietnamese")) return "vie";
+        if (l.Contains("thai")) return "tha";
+        if (l.Contains("english")) return "eng";
+        return "und";
     }
 
     private static string CleanDescription(string? raw)
