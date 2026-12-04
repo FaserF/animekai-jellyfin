@@ -10,6 +10,7 @@ using Jellyfin.Plugin.AnimeKai.Providers;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Model;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.AnimeKai.Services;
@@ -22,6 +23,7 @@ public class AnimeSyncService : IAnimeSyncService
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSegmentManager? _mediaSegmentManager;
+    private readonly IEnumerable<IMediaSegmentProvider>? _segmentProviders;
     private readonly ILogger<AnimeSyncService> _logger;
 
     /// <summary>
@@ -31,12 +33,14 @@ public class AnimeSyncService : IAnimeSyncService
         IEnumerable<IAnimeStreamProvider> providers,
         ILibraryManager libraryManager,
         ILogger<AnimeSyncService> logger,
-        IMediaSegmentManager? mediaSegmentManager = null)
+        IMediaSegmentManager? mediaSegmentManager = null,
+        IEnumerable<IMediaSegmentProvider>? segmentProviders = null)
     {
         _providers = providers;
         _libraryManager = libraryManager;
         _logger = logger;
         _mediaSegmentManager = mediaSegmentManager;
+        _segmentProviders = segmentProviders;
     }
 
     /// <inheritdoc />
@@ -138,14 +142,42 @@ public class AnimeSyncService : IAnimeSyncService
                 IsVirtualItem = false
             }).OfType<Episode>().Where(e => AnimeKaiNfoReader.IsAnimeKaiPath(e.Path)).ToList();
 
+            var animeSegProvider = _segmentProviders?.OfType<AnimeMediaSegmentProvider>().FirstOrDefault();
             using var gate = new SemaphoreSlim(4, 4);
             var segTasks = animeEpisodes.Select(async ep =>
             {
                 await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    var libOpts = _libraryManager.GetLibraryOptions(ep);
-                    await _mediaSegmentManager.RunSegmentPluginProviders(ep, libOpts, false, cancellationToken).ConfigureAwait(false);
+                    if (animeSegProvider != null)
+                    {
+                        var segs = await animeSegProvider.GetMediaSegments(
+                            new MediaSegmentGenerationRequest
+                            {
+                                ItemId = ep.Id,
+                                ExistingSegments = Array.Empty<MediaBrowser.Model.MediaSegments.MediaSegmentDto>()
+                            },
+                            cancellationToken).ConfigureAwait(false);
+                        if (segs.Count > 0)
+                        {
+                            var supported = _mediaSegmentManager.GetSupportedProviders(ep);
+                            var providerId = supported.FirstOrDefault(p =>
+                                string.Equals(p.Item2, animeSegProvider.Name, StringComparison.OrdinalIgnoreCase)).Item1;
+                            if (!string.IsNullOrWhiteSpace(providerId))
+                            {
+                                await _mediaSegmentManager.DeleteSegmentsAsync(ep.Id, cancellationToken).ConfigureAwait(false);
+                                foreach (var seg in segs)
+                                {
+                                    await _mediaSegmentManager.CreateSegmentAsync(seg, providerId).ConfigureAwait(false);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var libOpts = _libraryManager.GetLibraryOptions(ep);
+                        await _mediaSegmentManager.RunSegmentPluginProviders(ep, libOpts, false, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
