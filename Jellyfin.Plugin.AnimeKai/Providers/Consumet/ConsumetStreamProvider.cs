@@ -129,7 +129,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         return;
                     }
 
-                    var (showTitle, seasonNumber) = AnimeStorageMigration.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
+                    var (showTitle, seasonNumber, episodeOffset) = AnimeSeasonMapper.ResolveCanonicalSeriesAndSeason(rawShowTitle, showSlug);
                     var safeTitle = Sanitize(showTitle);
                     var probeTvDir = Path.Combine(
                         string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
@@ -146,6 +146,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         : string.Empty;
                     var needsEnrich = string.IsNullOrWhiteSpace(existingNfoText) ||
                                       existingNfoText.Contains("Streamed via HiAnime / Consumet HLS Gateway", StringComparison.OrdinalIgnoreCase) ||
+                                      existingNfoText.Contains("<plot />", StringComparison.OrdinalIgnoreCase) ||
+                                      existingNfoText.Contains("<lockdata>false</lockdata>", StringComparison.OrdinalIgnoreCase) ||
                                       (!existingNfoText.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
                                        !existingNfoText.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase));
 
@@ -167,7 +169,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     Directory.CreateDirectory(targetShowDir);
 
                     var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
-                    if (needsEnrich || !File.Exists(nfoPath))
+                    if ((needsEnrich && seasonNumber == 1 && episodeOffset == 0) || !File.Exists(nfoPath))
                     {
                         var content = isMovie
                             ? AnimeStorageLinker.BuildMovieNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId)
@@ -203,8 +205,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         EnrichedEpisodeMeta? epMeta = null;
                         enriched?.Episodes.TryGetValue(ep.Number, out epMeta);
 
+                        var effectiveEpNum = ep.Number + episodeOffset;
                         var epTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title : rawEpTitle;
-                        var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{ep.Number:D2} - {Sanitize(rawEpTitle)}";
+                        var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{effectiveEpNum:D2} - {Sanitize(rawEpTitle)}";
 
                         var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                         var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
@@ -223,7 +226,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                                 epTitle,
                                 displayShowTitle,
                                 seasonNumber,
-                                ep.Number,
+                                effectiveEpNum,
                                 !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
                                 !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),
                                 rating: epMeta?.Rating ?? enriched?.Rating,

@@ -113,8 +113,20 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         var globalIndex = 1;
         var isDownload = string.Equals(config.SyncMode, "Download", StringComparison.OrdinalIgnoreCase);
 
+        using var arcGate = new SemaphoreSlim(2, 2);
         var prefetchedArcs = await Task.WhenAll(
-            videosResponse.Arcs.Select(a => _apiClient.GetArcEpisodesAsync(a.Id, cancellationToken))).ConfigureAwait(false);
+            videosResponse.Arcs.Select(async a =>
+            {
+                await arcGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    return await _apiClient.GetArcEpisodesAsync(a.Id, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    arcGate.Release();
+                }
+            })).ConfigureAwait(false);
 
         for (var i = 0; i < videosResponse.Arcs.Count; i++)
         {

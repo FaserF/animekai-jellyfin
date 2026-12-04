@@ -18,150 +18,16 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 /// </summary>
 internal static class AnimeStorageMigration
 {
-    private static readonly Regex SpecialEpisodeRegex = new(@"S00E(\d{1,3})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    internal static (string CanonicalTitle, int SeasonNumber) ResolveCanonicalSeriesAndSeason(string showTitle, string showSlug)
-    {
-        var combined = $"{showTitle} {showSlug}";
-        if (combined.Contains("santa claus", StringComparison.OrdinalIgnoreCase) &&
-            combined.Contains("rascal", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("Rascal does not dream of bunny girl senpai", 2);
-        }
-
-        return (showTitle, 1);
-    }
-
     internal static bool TryResolveSlimeSpecial(
-        string showTitle,
-        string showSlug,
-        int episodeNumber,
-        string episodeTitle,
-        out int season0EpisodeNumber,
-        out string canonicalEpTitle)
-    {
-        season0EpisodeNumber = 0;
-        canonicalEpTitle = episodeTitle;
-        var combined = $"{showTitle} {showSlug}".ToLowerInvariant();
-        if (!combined.Contains("slime", StringComparison.Ordinal) ||
-            combined.Contains("slime diaries", StringComparison.Ordinal))
-        {
-            return false;
-        }
+        string showTitle, string showSlug, int episodeNumber, string episodeTitle,
+        out int season0EpisodeNumber, out string canonicalEpTitle) =>
+        AnimeSeasonMapper.TryResolveSlimeSpecial(showTitle, showSlug, episodeNumber, episodeTitle, out season0EpisodeNumber, out canonicalEpTitle);
 
-        if (combined.Contains("tales veldoras journal 2", StringComparison.Ordinal) ||
-            combined.Contains("veldoras-journal-2", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 8;
-            canonicalEpTitle = "Tales: Veldora's Journal 2";
-            return true;
-        }
+    internal static string? FindExistingSlimeSeriesDir(IReadOnlyList<string> tvLibraryRoots) =>
+        AnimeSeasonMapper.FindExistingSlimeSeriesDir(tvLibraryRoots);
 
-        if (combined.Contains("tales veldoras journal", StringComparison.Ordinal) ||
-            combined.Contains("veldoras-journal", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 1;
-            canonicalEpTitle = "Tales: Veldora's Journal";
-            return true;
-        }
-
-        if (combined.Contains("hinata sakaguchi", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 7;
-            canonicalEpTitle = "Digression: Hinata Sakaguchi";
-            return true;
-        }
-
-        if (combined.Contains("visions of coleus", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber switch { 1 => 10, 2 => 11, _ => 12 };
-            return true;
-        }
-
-        if (combined.Contains("luminous memories", StringComparison.Ordinal) ||
-            combined.Contains("luminus memories", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = 14;
-            canonicalEpTitle = "Digression: Luminus Memories";
-            return true;
-        }
-
-        if (combined.Contains("season 03 specials", StringComparison.Ordinal) ||
-            combined.Contains("season-03-specials", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber == 1 ? 13 : 14;
-            canonicalEpTitle = episodeNumber == 1 ? "Digression: Diablo's Journal" : "Digression: Luminus Memories";
-            return true;
-        }
-
-        if (combined.Contains("slime oad", StringComparison.Ordinal) ||
-            combined.Contains("slime-oad", StringComparison.Ordinal))
-        {
-            season0EpisodeNumber = episodeNumber + 1; // OAD 1..5 -> S00E02..S00E06
-            return true;
-        }
-
-        return false;
-    }
-
-    internal static string? FindExistingSlimeSeriesDir(IReadOnlyList<string> tvLibraryRoots)
-    {
-        foreach (var root in tvLibraryRoots)
-        {
-            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var match = Directory.GetDirectories(root)
-                .FirstOrDefault(d => Path.GetFileName(d).Contains("Reincarnated as a Slime", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Diaries", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("OAD", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Special", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Journal", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Digression", StringComparison.OrdinalIgnoreCase) &&
-                                     !Path.GetFileName(d).Contains("Coleus", StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(match))
-            {
-                return match;
-            }
-        }
-
-        return null;
-    }
-
-    internal static HashSet<int> GetExistingSpecialEpisodeNumbers(string seriesDir)
-    {
-        var existing = new HashSet<int>();
-        foreach (var sub in new[] { "Season 00", "Specials" })
-        {
-            var dir = Path.Combine(seriesDir, sub);
-            if (!Directory.Exists(dir))
-            {
-                continue;
-            }
-
-            foreach (var file in Directory.GetFiles(dir))
-            {
-                var ext = Path.GetExtension(file);
-                if (!ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".avi", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".strm", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var m = SpecialEpisodeRegex.Match(Path.GetFileName(file));
-                if (m.Success && int.TryParse(m.Groups[1].Value, out var epNum))
-                {
-                    existing.Add(epNum);
-                }
-            }
-        }
-
-        return existing;
-    }
+    internal static HashSet<int> GetExistingSpecialEpisodeNumbers(string seriesDir) =>
+        AnimeSeasonMapper.GetExistingSpecialEpisodeNumbers(seriesDir);
 
     internal static async Task<int> TrySyncSpecialsToExistingSeriesAsync(
         ILibraryManager libraryManager,
@@ -508,12 +374,7 @@ internal static class AnimeStorageMigration
                 }
             }
 
-            foreach (var leftover in Directory.GetFiles(seasonDir, "*.nfo"))
-            {
-                File.Delete(leftover);
-            }
-
-            TryDeleteEmptyDir(seasonDir);
+            Directory.Delete(seasonDir, recursive: true);
         }
 
         var tvNfo = Path.Combine(movieDir, "tvshow.nfo");

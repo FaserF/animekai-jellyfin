@@ -83,4 +83,19 @@ public class StorageMigrationTests
             }
         }
     }
+
+    [Theory]
+    [InlineData("The Rising of the Shield Hero Season 2", "the-rising-of-the-shield-hero-season-2-882", "The rising of the shield hero", 2, 0)]
+    [InlineData("The Rising of the Shield Hero Season 4", "the-rising-of-the-shield-hero-season-4-271", "The rising of the shield hero", 4, 0)]
+    [InlineData("Mushoku Tensei: Jobless Reincarnation Part 2", "mushoku-tensei-jobless-reincarnation-part-2-453", "Mushoku tensei jobless reincarnation", 1, 11)]
+    [InlineData("Mushoku Tensei: Jobless Reincarnation Season 2 Part 2", "mushoku-tensei-jobless-reincarnation-season-2-part-2-147", "Mushoku tensei jobless reincarnation", 2, 12)]
+    [InlineData("Magi: The Kingdom of Magic", "magi-the-kingdom-of-magic-826", "Magi the labyrinth of magic", 2, 0)]
+    [InlineData("Welcome to Demon School! Iruma-kun Season 3", "welcome-to-demon-school-iruma-kun-season-3-954", "Welcome to demon school iruma kun", 3, 0)]
+    public void ResolveCanonicalSeriesAndSeason_MapsMultiSeasonAndCours(string title, string slug, string expectedBase, int expectedSeason, int expectedOffset)
+    {
+        var (baseTitle, season, offset) = AnimeSeasonMapper.ResolveCanonicalSeriesAndSeason(title, slug);
+        Assert.Equal(expectedBase, baseTitle);
+        Assert.Equal(expectedSeason, season);
+        Assert.Equal(expectedOffset, offset);
+    }
 }

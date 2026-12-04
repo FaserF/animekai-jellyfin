@@ -72,7 +72,7 @@ public class RezeroApiClient : IRezeroApiClient
             try
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
                 using var response = await _httpClient.GetAsync(endpoint, timeoutCts.Token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
