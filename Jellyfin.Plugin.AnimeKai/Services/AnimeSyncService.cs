@@ -160,9 +160,13 @@ public class AnimeSyncService : IAnimeSyncService
                             cancellationToken).ConfigureAwait(false);
                         if (segs.Count > 0)
                         {
-                            var supported = _mediaSegmentManager.GetSupportedProviders(ep);
-                            var providerId = supported.FirstOrDefault(p =>
-                                string.Equals(p.Item2, animeSegProvider.Name, StringComparison.OrdinalIgnoreCase)).Item1;
+                            var supported = _mediaSegmentManager.GetSupportedProviders(ep).ToList();
+                            var match = supported.FirstOrDefault(p =>
+                                string.Equals(p.Item1, animeSegProvider.Name, StringComparison.OrdinalIgnoreCase));
+                            var providerId = !string.IsNullOrWhiteSpace(match.Item2)
+                                ? match.Item2
+                                : supported.FirstOrDefault(p =>
+                                    string.Equals(p.Item2, animeSegProvider.Name, StringComparison.OrdinalIgnoreCase)).Item1;
                             if (!string.IsNullOrWhiteSpace(providerId))
                             {
                                 await _mediaSegmentManager.DeleteSegmentsAsync(ep.Id, cancellationToken).ConfigureAwait(false);

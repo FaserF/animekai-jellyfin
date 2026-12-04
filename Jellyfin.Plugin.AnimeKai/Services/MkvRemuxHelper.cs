@@ -40,24 +40,24 @@ internal static class MkvRemuxHelper
         CancellationToken cancellationToken)
     {
         var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
-        var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
-        if (resolved == null)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            return;
-        }
+            var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
+            if (resolved == null)
+            {
+                return;
+            }
 
-        var (streamUrl, durationSeconds, subs, bestVideoIdx, audioTracks) = resolved.Value;
-        var psi = BuildFfmpegProcessStartInfo(streamUrl, cat, subs, bestVideoIdx, audioTracks, "pipe:1", isPipe: true);
-        using var proc = Process.Start(psi);
-        if (proc == null)
-        {
-            return;
-        }
+            var (streamUrl, durationSeconds, subs, bestVideoIdx, audioTracks) = resolved.Value;
+            var psi = BuildFfmpegProcessStartInfo(streamUrl, cat, subs, bestVideoIdx, audioTracks, "pipe:1", isPipe: true);
+            using var proc = Process.Start(psi);
+            if (proc == null)
+            {
+                return;
+            }
 
-        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
-        try
-        {
-            if (durationSeconds is > 0)
+            var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+            try
             {
                 var headBuf = new byte[8192];
                 var headRead = 0;
@@ -76,51 +76,45 @@ internal static class MkvRemuxHelper
                     }
                 }
 
-                if (headRead > 0)
+                if (headRead == 0)
                 {
-                    var patched = InjectMatroskaDuration(headBuf.AsSpan(0, headRead), durationSeconds.Value * 1000.0);
-                    await outputStream.WriteAsync(patched, cancellationToken).ConfigureAwait(false);
-                }
-            }
+                    await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                    var err = await stderrTask.ConfigureAwait(false);
+                    logger.LogWarning("Consumet live MKV stream exited with {Code} for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, err);
+                    InputCache.TryRemove($"{provider}_{episodeId}_{cat}", out _);
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
 
-            await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
-            await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (proc.ExitCode != 0)
-            {
-                var err = await stderrTask.ConfigureAwait(false);
-                logger.LogWarning("Consumet live MKV stream exited with {Code} for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, err);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                if (!proc.HasExited)
-                {
-                    proc.Kill(entireProcessTree: true);
+                    return;
                 }
-            }
-            catch
-            {
-                // Process already exited
-            }
 
-            throw;
-        }
-        catch (IOException)
-        {
-            // Client disconnected (e.g. ffprobe finished reading header or player stopped)
-            try
-            {
-                if (!proc.HasExited)
+                var firstChunk = durationSeconds is > 0
+                    ? InjectMatroskaDuration(headBuf.AsSpan(0, headRead), durationSeconds.Value * 1000.0)
+                    : headBuf.AsSpan(0, headRead).ToArray();
+                await outputStream.WriteAsync(firstChunk, cancellationToken).ConfigureAwait(false);
+                await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
+                await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                if (proc.ExitCode != 0)
                 {
-                    proc.Kill(entireProcessTree: true);
+                    var err = await stderrTask.ConfigureAwait(false);
+                    logger.LogWarning("Consumet live MKV stream exited with {Code} for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, err);
                 }
+
+                return;
             }
-            catch
+            catch (OperationCanceledException)
             {
-                // Process already exited
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* already exited */ }
+                throw;
+            }
+            catch (IOException)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* already exited */ }
+                return;
             }
         }
     }
@@ -309,6 +303,10 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("-y");
         psi.ArgumentList.Add("-fflags");
         psi.ArgumentList.Add("+genpts");
+        psi.ArgumentList.Add("-analyzeduration");
+        psi.ArgumentList.Add("15000000");
+        psi.ArgumentList.Add("-probesize");
+        psi.ArgumentList.Add("15000000");
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add(streamUrl);
 
