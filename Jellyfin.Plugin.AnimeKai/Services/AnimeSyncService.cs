@@ -54,6 +54,8 @@ public class AnimeSyncService : IAnimeSyncService
             return new OverallSyncResult(true, 0, new List<ProviderSyncResult>(), "No providers currently enabled.");
         }
 
+        AnimeStorageMigration.MigrateLegacyFlatLayout(storageRoot, _logger);
+
         if (config.AutoRegisterLibraryPath)
         {
             AnimeStorageLinker.EnsureStoragePathInLibrary(_libraryManager, storageRoot, _logger);

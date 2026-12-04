@@ -110,12 +110,18 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     var showTitle = info.GetPrimaryTitle();
                     var safeTitle = Sanitize(showTitle);
-                    var targetShowDir = Path.Combine(targetBaseDir, safeTitle);
-                    Directory.CreateDirectory(targetShowDir);
+                    var probeTvDir = Path.Combine(
+                        string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
+                            ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
+                            : targetBaseDir,
+                        safeTitle);
+                    var probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
 
-                    var tvshowNfo = Path.Combine(targetShowDir, "tvshow.nfo");
-                    var existingNfoText = File.Exists(tvshowNfo)
-                        ? await File.ReadAllTextAsync(tvshowNfo, cancellationToken).ConfigureAwait(false)
+                    var existingTvNfo = Path.Combine(probeTvDir, "tvshow.nfo");
+                    var existingMovieNfo = Path.Combine(probeMovieDir, "movie.nfo");
+                    var existingNfoPath = File.Exists(existingMovieNfo) ? existingMovieNfo : existingTvNfo;
+                    var existingNfoText = File.Exists(existingNfoPath)
+                        ? await File.ReadAllTextAsync(existingNfoPath, cancellationToken).ConfigureAwait(false)
                         : string.Empty;
                     var needsEnrich = string.IsNullOrWhiteSpace(existingNfoText) ||
                                       existingNfoText.Contains("Streamed via HiAnime / Consumet HLS Gateway", StringComparison.OrdinalIgnoreCase) ||
@@ -126,35 +132,43 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         ? await ConsumetMetadataEnricher.FetchAsync(_httpClient, showTitle, _logger, cancellationToken).ConfigureAwait(false)
                         : null;
 
+                    var isMovie = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
+                                  enriched?.IsMovie == true ||
+                                  (info.Episodes.Count == 1 && AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
+
                     var displayShowTitle = enriched?.Title ?? showTitle;
                     var showPlot = !string.IsNullOrWhiteSpace(enriched?.Plot) ? enriched.Plot : (info.Description ?? string.Empty);
                     var showGenres = enriched?.Genres.Count > 0 ? enriched.Genres : info.Genres;
                     var showPoster = enriched?.PosterUrl ?? info.Image ?? info.Cover;
                     var showBanner = enriched?.BannerUrl;
 
-                    if (needsEnrich || !File.Exists(tvshowNfo))
+                    var targetShowDir = isMovie ? probeMovieDir : probeTvDir;
+                    Directory.CreateDirectory(targetShowDir);
+
+                    var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
+                    if (needsEnrich || !File.Exists(nfoPath))
                     {
-                        var content = AnimeStorageLinker.BuildTvShowNfo(
-                            displayShowTitle,
-                            showPlot,
-                            originalTitle: enriched?.OriginalTitle ?? showTitle,
-                            genres: showGenres,
-                            studio: enriched?.Studio,
-                            posterUrl: showPoster,
-                            tvdbId: enriched?.TvdbId,
-                            imdbId: enriched?.ImdbId,
-                            imdbRating: enriched?.Rating,
-                            tmdbId: enriched?.TmdbId);
-                        await AnimeStorageLinker.WriteIfChangedAsync(tvshowNfo, content, cancellationToken).ConfigureAwait(false);
+                        var content = isMovie
+                            ? AnimeStorageLinker.BuildMovieNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId)
+                            : AnimeStorageLinker.BuildTvShowNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.TvdbId, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId);
+                        await AnimeStorageLinker.WriteIfChangedAsync(nfoPath, content, cancellationToken).ConfigureAwait(false);
                     }
 
-                    await ConsumetMetadataEnricher.DownloadArtworkIfMissingAsync(
-                        _httpClient,
-                        targetShowDir,
-                        showPoster,
-                        showBanner,
-                        _logger,
-                        cancellationToken).ConfigureAwait(false);
+                    await ConsumetMetadataEnricher.DownloadArtworkIfMissingAsync(_httpClient, targetShowDir, showPoster, showBanner, _logger, cancellationToken).ConfigureAwait(false);
+
+                    if (isMovie)
+                    {
+                        var ep = info.Episodes[0];
+                        var strmFile = Path.Combine(targetShowDir, $"{safeTitle}.strm");
+                        var streamUrl = await ResolveOrReadEpisodeUrlAsync(strmFile, ep.Id, baseUrl, provider, config.PublicServerUrl, cancellationToken).ConfigureAwait(false);
+                        if (!string.IsNullOrWhiteSpace(streamUrl))
+                        {
+                            await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
+                            totalSynced++;
+                        }
+
+                        continue;
+                    }
 
                     var seasonFolder = "Season 01";
                     var targetSeasonDir = Path.Combine(targetShowDir, seasonFolder);
@@ -174,33 +188,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                         var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
 
-                        string? streamUrl = null;
-                        if (File.Exists(strmFile))
-                        {
-                            var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
-                            if (!string.IsNullOrWhiteSpace(existingUrl))
-                            {
-                                streamUrl = existingUrl;
-                            }
-                        }
-
-                        if (string.IsNullOrWhiteSpace(streamUrl))
-                        {
-                            var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(ep.Id)}";
-                            streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
-                            if (string.IsNullOrWhiteSpace(streamUrl) &&
-                                baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
-                            {
-                                streamUrl = $"{baseUrl}anime/{provider}/stream/{Uri.EscapeDataString(ep.Id)}/master.m3u8";
-                            }
-                        }
-
+                        var streamUrl = await ResolveOrReadEpisodeUrlAsync(strmFile, ep.Id, baseUrl, provider, config.PublicServerUrl, cancellationToken).ConfigureAwait(false);
                         if (string.IsNullOrWhiteSpace(streamUrl))
                         {
                             continue;
                         }
 
-                        streamUrl = RewriteToSeekableMkvUrl(streamUrl, config.PublicServerUrl);
                         await AnimeStorageLinker.WriteIfChangedAsync(strmFile, streamUrl, cancellationToken).ConfigureAwait(false);
 
                         if (enriched != null || !File.Exists(nfoFile))
@@ -523,6 +516,40 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
         Directory.CreateDirectory(storageRoot);
         return storageRoot;
+    }
+
+    private async Task<string?> ResolveOrReadEpisodeUrlAsync(
+        string strmFile,
+        string episodeId,
+        string baseUrl,
+        string provider,
+        string? publicServerUrl,
+        CancellationToken cancellationToken)
+    {
+        string? streamUrl = null;
+        if (File.Exists(strmFile))
+        {
+            var existingUrl = (await File.ReadAllTextAsync(strmFile, cancellationToken).ConfigureAwait(false)).Trim();
+            if (!string.IsNullOrWhiteSpace(existingUrl))
+            {
+                streamUrl = existingUrl;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(streamUrl))
+        {
+            var watchUrl = $"{baseUrl}anime/{provider}/watch/{Uri.EscapeDataString(episodeId)}";
+            streamUrl = await ResolveWatchStreamUrlAsync(watchUrl, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(streamUrl) &&
+                baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase))
+            {
+                streamUrl = $"{baseUrl}anime/{provider}/stream/{Uri.EscapeDataString(episodeId)}/master.m3u8";
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(streamUrl)
+            ? null
+            : RewriteToSeekableMkvUrl(streamUrl, publicServerUrl);
     }
 
     private static string Sanitize(string name)

@@ -23,6 +23,12 @@ internal static class AnimeStorageLinker
 {
     private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
+    internal static string ResolveTvStorageRoot(string storageRoot)
+        => Path.Combine(storageRoot, "tv");
+
+    internal static string ResolveMoviesStorageRoot(string storageRoot)
+        => Path.Combine(storageRoot, "movies");
+
     internal static bool EnsureStoragePathInLibrary(
         ILibraryManager libraryManager,
         string storageRoot,
@@ -35,48 +41,75 @@ internal static class AnimeStorageLinker
                 return false;
             }
 
-            Directory.CreateDirectory(storageRoot);
+            var tvRoot = ResolveTvStorageRoot(storageRoot);
+            var moviesRoot = ResolveMoviesStorageRoot(storageRoot);
+            Directory.CreateDirectory(tvRoot);
+            Directory.CreateDirectory(moviesRoot);
 
             var virtualFolders = libraryManager.GetVirtualFolders() ?? new List<VirtualFolderInfo>();
-            var tvFolder = virtualFolders.FirstOrDefault(v =>
-                string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase) &&
-                (string.Equals(v.Name, "Serien", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(v.Name, "TV Shows", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(v.Name, "Anime", StringComparison.OrdinalIgnoreCase)))
-                ?? virtualFolders.FirstOrDefault(v =>
-                    string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase));
-
-            if (tvFolder == null)
-            {
-                logger.LogWarning("No TV shows library found to auto-register anime storage path {Path}", storageRoot);
-                return false;
-            }
-
-            var normalizedStorage = Path.TrimEndingDirectorySeparator(Path.GetFullPath(storageRoot));
-            var locations = tvFolder.Locations ?? Array.Empty<string>();
-            var exists = locations.Any(loc =>
-                !string.IsNullOrWhiteSpace(loc) &&
-                string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(loc)), normalizedStorage, StringComparison.OrdinalIgnoreCase));
-
-            if (exists)
-            {
-                logger.LogDebug("Anime storage path {Path} is already registered in library {Library}", storageRoot, tvFolder.Name);
-                return true;
-            }
-
-            libraryManager.AddMediaPath(tvFolder.Name, new MediaBrowser.Model.Configuration.MediaPathInfo
-            {
-                Path = storageRoot
-            });
-
-            logger.LogInformation("Auto-registered dedicated anime storage path {Path} into TV library '{Library}'", storageRoot, tvFolder.Name);
-            return true;
+            var tvOk = EnsureFolderPathRegistered(libraryManager, virtualFolders, tvRoot, "tvshows", new[] { "Serien", "TV Shows", "Anime" }, logger, legacyPathToRemove: storageRoot);
+            var moviesOk = EnsureFolderPathRegistered(libraryManager, virtualFolders, moviesRoot, "movies", new[] { "Filme", "Movies", "Anime Movies" }, logger);
+            return tvOk || moviesOk;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not auto-register storage path {Path} into Jellyfin TV library", storageRoot);
+            logger.LogWarning(ex, "Could not auto-register storage paths under {Path} into Jellyfin libraries", storageRoot);
             return false;
         }
+    }
+
+    private static bool EnsureFolderPathRegistered(
+        ILibraryManager libraryManager,
+        IReadOnlyList<VirtualFolderInfo> virtualFolders,
+        string targetPath,
+        string collectionType,
+        string[] preferredNames,
+        ILogger logger,
+        string? legacyPathToRemove = null)
+    {
+        var folder = preferredNames
+            .Select(name => virtualFolders.FirstOrDefault(v =>
+                string.Equals(v.CollectionType?.ToString(), collectionType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
+            .FirstOrDefault(v => v != null)
+            ?? virtualFolders.FirstOrDefault(v =>
+                string.Equals(v.CollectionType?.ToString(), collectionType, StringComparison.OrdinalIgnoreCase));
+
+        if (folder == null)
+        {
+            logger.LogWarning("No '{CollectionType}' library found to auto-register anime storage path {Path}", collectionType, targetPath);
+            return false;
+        }
+
+        var normalizedTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetPath));
+        var locations = folder.Locations ?? Array.Empty<string>();
+        var exists = locations.Any(loc =>
+            !string.IsNullOrWhiteSpace(loc) &&
+            string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(loc)), normalizedTarget, StringComparison.OrdinalIgnoreCase));
+
+        if (!exists)
+        {
+            libraryManager.AddMediaPath(folder.Name, new MediaBrowser.Model.Configuration.MediaPathInfo
+            {
+                Path = targetPath
+            });
+            logger.LogInformation("Auto-registered dedicated anime storage path {Path} into {CollectionType} library '{Library}'", targetPath, collectionType, folder.Name);
+        }
+
+        if (!string.IsNullOrWhiteSpace(legacyPathToRemove))
+        {
+            var normalizedLegacy = Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacyPathToRemove));
+            var legacyMatch = locations.FirstOrDefault(loc =>
+                !string.IsNullOrWhiteSpace(loc) &&
+                string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(loc)), normalizedLegacy, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(legacyMatch))
+            {
+                libraryManager.RemoveMediaPath(folder.Name, legacyMatch);
+                logger.LogInformation("Removed legacy flat AnimeKai path {LegacyPath} from '{Library}' after tv/movies split", legacyMatch, folder.Name);
+            }
+        }
+
+        return true;
     }
 
     internal static void CleanupLegacyTargetSymlinks(
@@ -206,7 +239,7 @@ internal static class AnimeStorageLinker
             return trimmed.EndsWith(showFolderName, StringComparison.OrdinalIgnoreCase) ? trimmed : Path.Combine(trimmed, showFolderName);
         }
 
-        return Path.Combine(storageRoot, showFolderName);
+        return Path.Combine(ResolveTvStorageRoot(storageRoot), showFolderName);
     }
 
     internal static (string WriteDir, string? PerFileSymlinkDir) EnsureStorageLayout(
@@ -373,6 +406,18 @@ internal static class AnimeStorageLinker
         double? rating = null,
         string? aired = null) =>
         AnimeNfoBuilder.BuildEpisodeNfo(title, showTitle, seasonNumber, episodeNumber, plot, thumbUrl, lang, hasSubtitles, introStart, introEnd, outroStart, outroEnd, mangaChapters, rating, aired);
+
+    internal static string BuildMovieNfo(
+        string title,
+        string plot,
+        string? originalTitle = null,
+        IEnumerable<string>? genres = null,
+        string? studio = null,
+        string? posterUrl = null,
+        string? imdbId = null,
+        double? imdbRating = null,
+        string? tmdbId = null) =>
+        AnimeNfoBuilder.BuildMovieNfo(title, plot, originalTitle, genres, studio, posterUrl, imdbId, imdbRating, tmdbId);
 
     internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null) =>
         AnimeNfoBuilder.BuildSeasonNfo(title, seasonNumber, plot);

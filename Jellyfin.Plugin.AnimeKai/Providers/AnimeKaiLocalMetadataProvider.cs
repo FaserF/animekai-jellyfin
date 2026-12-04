@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
@@ -45,6 +46,19 @@ internal static class AnimeKaiNfoReader
         if (string.IsNullOrWhiteSpace(itemPath) || !IsAnimeKaiPath(itemPath))
         {
             return null;
+        }
+
+        if (itemType == typeof(Movie))
+        {
+            var dir = Path.GetDirectoryName(itemPath);
+            var movieNfo = !string.IsNullOrWhiteSpace(dir) ? Path.Combine(dir, "movie.nfo") : null;
+            if (!string.IsNullOrWhiteSpace(movieNfo) && File.Exists(movieNfo))
+            {
+                return movieNfo;
+            }
+
+            var sidecarNfo = Path.ChangeExtension(itemPath, ".nfo");
+            return !string.IsNullOrWhiteSpace(sidecarNfo) && File.Exists(sidecarNfo) ? sidecarNfo : null;
         }
 
         if (itemType == typeof(Series))
@@ -390,4 +404,15 @@ public sealed class AnimeKaiLocalEpisodeProvider : AbstractAnimeKaiLocalProvider
     /// Initializes a new instance of the <see cref="AnimeKaiLocalEpisodeProvider"/> class.
     /// </summary>
     public AnimeKaiLocalEpisodeProvider(ILogger<AnimeKaiLocalEpisodeProvider> logger) : base(logger) { }
+}
+
+/// <summary>
+/// Local metadata provider for AnimeKai Movies (movie.nfo).
+/// </summary>
+public sealed class AnimeKaiLocalMovieProvider : AbstractAnimeKaiLocalProvider<Movie>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AnimeKaiLocalMovieProvider"/> class.
+    /// </summary>
+    public AnimeKaiLocalMovieProvider(ILogger<AnimeKaiLocalMovieProvider> logger) : base(logger) { }
 }

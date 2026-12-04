@@ -221,7 +221,10 @@ public class AnimeDownloadEmulationService
 
             await _syncService.SyncAllAsync("consumet", CancellationToken.None).ConfigureAwait(false);
             var storageRoot = !string.IsNullOrWhiteSpace(config.DedicatedStoragePath) ? config.DedicatedStoragePath : "/data/animekai";
-            job.StoragePath = Path.Combine(storageRoot, Sanitize(payload.ShowTitle));
+            var typedRoot = payload.IsMovie
+                ? AnimeStorageLinker.ResolveMoviesStorageRoot(storageRoot)
+                : AnimeStorageLinker.ResolveTvStorageRoot(storageRoot);
+            job.StoragePath = Path.Combine(typedRoot, Sanitize(payload.ShowTitle));
             job.Status = "Completed";
             job.CompletedUtc = DateTime.UtcNow;
         }

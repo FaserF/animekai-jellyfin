@@ -88,6 +88,74 @@ internal static class AnimeNfoBuilder
         return doc.Declaration + Environment.NewLine + doc;
     }
 
+    internal static string BuildMovieNfo(
+        string title,
+        string plot,
+        string? originalTitle = null,
+        IEnumerable<string>? genres = null,
+        string? studio = null,
+        string? posterUrl = null,
+        string? imdbId = null,
+        double? imdbRating = null,
+        string? tmdbId = null)
+    {
+        var elements = new List<object>
+        {
+            new XElement("title", title),
+            new XElement("originaltitle", originalTitle ?? title),
+            new XElement("plot", plot),
+            new XElement("studio", studio ?? "Anime Kai & Fan-Edits"),
+            new XElement("lockdata", "true")
+        };
+
+        if (!string.IsNullOrWhiteSpace(imdbId))
+        {
+            elements.Add(new XElement("uniqueid", new XAttribute("type", "imdb"), new XAttribute("default", "true"), imdbId));
+            elements.Add(new XElement("imdbid", imdbId));
+        }
+
+        if (!string.IsNullOrWhiteSpace(tmdbId))
+        {
+            elements.Add(new XElement("uniqueid", new XAttribute("type", "tmdb"), new XAttribute("default", string.IsNullOrWhiteSpace(imdbId) ? "true" : "false"), tmdbId));
+            elements.Add(new XElement("tmdbid", tmdbId));
+        }
+
+        if (imdbRating.HasValue && imdbRating.Value > 0)
+        {
+            elements.Add(new XElement("ratings",
+                new XElement("rating",
+                    new XAttribute("name", "imdb"),
+                    new XAttribute("max", "10"),
+                    new XAttribute("default", "true"),
+                    new XElement("value", imdbRating.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)),
+                    new XElement("votes", "0"))));
+        }
+
+        if (genres != null)
+        {
+            foreach (var g in genres)
+            {
+                elements.Add(new XElement("genre", g));
+            }
+        }
+        else
+        {
+            elements.Add(new XElement("genre", "Animation"));
+            elements.Add(new XElement("genre", "Anime"));
+        }
+
+        if (IsValidImageUrl(posterUrl))
+        {
+            elements.Add(new XElement("thumb", new XAttribute("aspect", "poster"), posterUrl));
+        }
+
+        var doc = new XDocument(
+            new XDeclaration("1.0", "utf-8", "yes"),
+            new XElement("movie", elements));
+
+        return doc.Declaration + Environment.NewLine + doc;
+    }
+
     internal static string BuildEpisodeNfo(
         string title,
         string showTitle,

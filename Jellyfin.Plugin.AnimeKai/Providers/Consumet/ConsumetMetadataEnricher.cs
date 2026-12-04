@@ -20,6 +20,7 @@ namespace Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 public class ConsumetAnimeInfo
 {
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+    [JsonPropertyName("type")] public string? Type { get; set; }
     [JsonPropertyName("title")] public object? Title { get; set; }
     [JsonPropertyName("description")] public string? Description { get; set; }
     [JsonPropertyName("image")] public string? Image { get; set; }
@@ -103,7 +104,8 @@ internal sealed record EnrichedSeriesMeta(
     string? ImdbId,
     string? TmdbId,
     string? TvdbId,
-    IReadOnlyDictionary<int, EnrichedEpisodeMeta> Episodes);
+    IReadOnlyDictionary<int, EnrichedEpisodeMeta> Episodes,
+    bool IsMovie = false);
 
 /// <summary>
 /// Enriches Consumet anime series and episodes with AniList + ani.zip metadata
@@ -115,6 +117,7 @@ internal static class ConsumetMetadataEnricher
         query ($search: String) {
           Media(search: $search, type: ANIME) {
             id
+            format
             title { english romaji native }
             description(asHtml: false)
             averageScore
@@ -163,6 +166,8 @@ internal static class ConsumetMetadataEnricher
             }
 
             var alId = mediaEl.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out var idVal) ? idVal : 0;
+            var alFormat = GetStr(mediaEl, "format");
+            var isMovie = string.Equals(alFormat, "MOVIE", StringComparison.OrdinalIgnoreCase);
             var titleEl = mediaEl.TryGetProperty("title", out var tEl) ? tEl : default;
             var enTitle = GetStr(titleEl, "english");
             var romajiTitle = GetStr(titleEl, "romaji");
@@ -226,7 +231,8 @@ internal static class ConsumetMetadataEnricher
                 imdbId,
                 tmdbId,
                 tvdbId,
-                episodes);
+                episodes,
+                isMovie);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
