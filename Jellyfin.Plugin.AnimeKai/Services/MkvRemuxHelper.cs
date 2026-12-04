@@ -320,7 +320,7 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("-map");
         psi.ArgumentList.Add($"0:v:{bestVideoIdx}");
         psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("0:a?");
+        psi.ArgumentList.Add(bestVideoIdx > 0 ? $"0:p:{bestVideoIdx}:a?" : "0:a:0?");
         for (var i = 0; i < subs.Count; i++)
         {
             psi.ArgumentList.Add("-map");
