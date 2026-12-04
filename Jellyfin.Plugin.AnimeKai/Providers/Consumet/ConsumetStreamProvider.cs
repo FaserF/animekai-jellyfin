@@ -264,19 +264,35 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                         await ConsumetMetadataEnricher.WriteMultiVersionStrmAsync(writeDir, fileNameBase, streamUrl, hasDub, cancellationToken).ConfigureAwait(false);
 
-                        if (enriched != null || !File.Exists(nfoFile))
+                        var dubNfo = Path.Combine(writeDir, $"{fileNameBase} - [English (Dub)].nfo");
+                        var subNfo = Path.Combine(writeDir, $"{fileNameBase} - [Japanese (Sub)].nfo");
+                        var needNfoWrite = enriched != null || !File.Exists(nfoFile) ||
+                            (hasDub && (!File.Exists(dubNfo) || !File.Exists(subNfo) ||
+                             !File.ReadAllText(subNfo).Contains("<lockdata>true</lockdata>", StringComparison.OrdinalIgnoreCase)));
+                        if (needNfoWrite)
                         {
-                            var epNfo = AnimeStorageLinker.BuildEpisodeNfo(
-                                epTitle,
-                                displayShowTitle,
-                                seasonNumber,
-                                effectiveEpNum,
-                                !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
-                                !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),
-                                rating: epMeta?.Rating ?? enriched?.Rating,
-                                aired: epMeta?.AirDate);
+                            var epNfo = (enriched == null && File.Exists(nfoFile))
+                                ? await File.ReadAllTextAsync(nfoFile, cancellationToken).ConfigureAwait(false)
+                                : AnimeStorageLinker.BuildEpisodeNfo(
+                                    epTitle,
+                                    displayShowTitle,
+                                    seasonNumber,
+                                    effectiveEpNum,
+                                    !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
+                                    !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),
+                                    rating: epMeta?.Rating ?? enriched?.Rating,
+                                    aired: epMeta?.AirDate);
 
-                            await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                            if (hasDub)
+                            {
+                                await AnimeStorageLinker.WriteIfChangedAsync(dubNfo, epNfo, cancellationToken).ConfigureAwait(false);
+                                await AnimeStorageLinker.WriteIfChangedAsync(subNfo, epNfo, cancellationToken).ConfigureAwait(false);
+                                if (File.Exists(nfoFile)) File.Delete(nfoFile);
+                            }
+                            else
+                            {
+                                await AnimeStorageLinker.WriteIfChangedAsync(nfoFile, epNfo, cancellationToken).ConfigureAwait(false);
+                            }
                         }
 
                         Interlocked.Increment(ref totalSynced);
@@ -486,63 +502,37 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         return match.Success ? $"{publicServerUrl.Trim().TrimEnd('/')}/AnimeKai/Stream/consumet/{match.Groups[1].Value}/{match.Groups[2].Value}.mkv" : streamUrl;
     }
 
-    private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var res = await SendWithRetryAsync(watchApiUrl, maxAttempts: 3, cancellationToken).ConfigureAwait(false);
-            if (res == null || !res.IsSuccessStatusCode)
-            {
-                return null;
-            }
-
-            var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
-            if (watch?.Sources == null || watch.Sources.Count == 0)
-            {
-                return null;
-            }
-
-            var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
-                       ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
-                       ?? watch.Sources[0];
-
-            return primary.Url;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url}", watchApiUrl);
-            return null;
-        }
-    }
-
     private string ResolveTargetDirectory(PluginConfiguration config, string storageRoot)
     {
         if (!string.IsNullOrWhiteSpace(config.ConsumetTargetLibraryPath) && Directory.Exists(config.ConsumetTargetLibraryPath))
-        {
             return config.ConsumetTargetLibraryPath;
-        }
-
-        // DedicatedLibrary mode (default): Place Consumet series directly inside the registered anime storage root
-        // so Jellyfin scans each show folder directly instead of misidentifying a parent "Consumet" folder as "Consumed".
         if (!string.Equals(config.ConsumetIntegrationMode, "Integrated", StringComparison.OrdinalIgnoreCase))
         {
             Directory.CreateDirectory(storageRoot);
             return storageRoot;
         }
-
         var primaryRoot = AnimeStorageLinker.ResolveTargetTvLibraryRoot(config, _libraryManager);
-        if (!string.IsNullOrWhiteSpace(primaryRoot))
-        {
-            return primaryRoot;
-        }
-
+        if (!string.IsNullOrWhiteSpace(primaryRoot)) return primaryRoot;
         Directory.CreateDirectory(storageRoot);
         return storageRoot;
+    }
+
+    private async Task<string?> ResolveWatchStreamUrlAsync(string watchApiUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var res = await SendWithRetryAsync(watchApiUrl, maxAttempts: 3, cancellationToken).ConfigureAwait(false);
+            if (res == null || !res.IsSuccessStatusCode) return null;
+            var json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<ConsumetWatchResponse>(json);
+            if (watch?.Sources == null || watch.Sources.Count == 0) return null;
+            var primary = watch.Sources.FirstOrDefault(s => string.Equals(s.Quality, "auto", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Quality, "default", StringComparison.OrdinalIgnoreCase))
+                       ?? watch.Sources.FirstOrDefault(s => s.IsM3U8)
+                       ?? watch.Sources[0];
+            return primary.Url;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not resolve stream URL from Consumet {Url}", watchApiUrl); return null; }
     }
 
     private async Task<string?> ResolveOrReadEpisodeUrlAsync(
