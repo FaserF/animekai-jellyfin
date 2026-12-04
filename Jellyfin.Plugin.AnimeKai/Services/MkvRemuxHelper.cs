@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 internal static class MkvRemuxHelper
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
-    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)> InputCache = new();
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, string? DubUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)> InputCache = new();
 
     internal static string GetConsumetCachePath(string provider, string episodeId)
     {
@@ -42,8 +42,8 @@ internal static class MkvRemuxHelper
             return;
         }
 
-        var (streamUrl, subs, bestVideoIdx) = resolved.Value;
-        var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, "pipe:1", isPipe: true);
+        var (streamUrl, dubUrl, subs, bestVideoIdx) = resolved.Value;
+        var psi = BuildFfmpegProcessStartInfo(streamUrl, dubUrl, subs, bestVideoIdx, "pipe:1", isPipe: true);
         using var proc = Process.Start(psi);
         if (proc == null)
         {
@@ -131,9 +131,9 @@ internal static class MkvRemuxHelper
                 return null;
             }
 
-            var (streamUrl, subs, bestVideoIdx) = resolved.Value;
+            var (streamUrl, dubUrl, subs, bestVideoIdx) = resolved.Value;
             var partPath = $"{cachePath}.part";
-            var psi = BuildFfmpegProcessStartInfo(streamUrl, subs, bestVideoIdx, partPath);
+            var psi = BuildFfmpegProcessStartInfo(streamUrl, dubUrl, subs, bestVideoIdx, partPath);
 
             using var proc = Process.Start(psi);
             if (proc == null)
@@ -166,7 +166,7 @@ internal static class MkvRemuxHelper
         }
     }
 
-    private static async Task<(string StreamUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)?> ResolveFfmpegInputsAsync(
+    private static async Task<(string StreamUrl, string? DubUrl, List<ConsumetSubtitle> Subs, int BestVideoIdx)?> ResolveFfmpegInputsAsync(
         string consumetBaseUrl,
         string provider,
         string episodeId,
@@ -175,7 +175,7 @@ internal static class MkvRemuxHelper
         var cacheKey = $"{provider}_{episodeId}";
         if (InputCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
-            return (cached.StreamUrl, cached.Subs, cached.BestVideoIdx);
+            return (cached.StreamUrl, cached.DubUrl, cached.Subs, cached.BestVideoIdx);
         }
 
         var gate = RemuxLocks.GetOrAdd($"i_{cacheKey}", _ => new SemaphoreSlim(1, 1));
@@ -184,7 +184,7 @@ internal static class MkvRemuxHelper
         {
             if (InputCache.TryGetValue(cacheKey, out cached) && cached.ExpiresUtc > DateTime.UtcNow)
             {
-                return (cached.StreamUrl, cached.Subs, cached.BestVideoIdx);
+                return (cached.StreamUrl, cached.DubUrl, cached.Subs, cached.BestVideoIdx);
             }
 
             var baseUrl = consumetBaseUrl.TrimEnd('/');
@@ -228,12 +228,13 @@ internal static class MkvRemuxHelper
                 return null;
             }
 
+            var dubUrl = !string.IsNullOrWhiteSpace(watch?.DubUrl) ? watch.DubUrl : null;
             var subs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
                 .Where(s => !string.IsNullOrWhiteSpace(s.Url))
                 .ToList();
             var bestVideoIdx = await ResolveBestVideoStreamIndexAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
-            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, subs, bestVideoIdx);
-            return (streamUrl, subs, bestVideoIdx);
+            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, dubUrl, subs, bestVideoIdx);
+            return (streamUrl, dubUrl, subs, bestVideoIdx);
         }
         finally
         {
@@ -243,6 +244,7 @@ internal static class MkvRemuxHelper
 
     private static ProcessStartInfo BuildFfmpegProcessStartInfo(
         string streamUrl,
+        string? dubUrl,
         IReadOnlyList<ConsumetSubtitle> subs,
         int bestVideoIdx,
         string outputTarget,
@@ -266,6 +268,13 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add(streamUrl);
 
+        var hasDub = !string.IsNullOrWhiteSpace(dubUrl);
+        if (hasDub)
+        {
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(dubUrl!);
+        }
+
         foreach (var sub in subs)
         {
             psi.ArgumentList.Add("-i");
@@ -276,10 +285,16 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add($"0:v:{bestVideoIdx}");
         psi.ArgumentList.Add("-map");
         psi.ArgumentList.Add("0:a?");
+        if (hasDub)
+        {
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add("1:a?");
+        }
+        var subInputOffset = hasDub ? 2 : 1;
         for (var i = 0; i < subs.Count; i++)
         {
             psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add($"{i + 1}:s:0?");
+            psi.ArgumentList.Add($"{i + subInputOffset}:s:0?");
         }
 
         psi.ArgumentList.Add("-c:v");
@@ -301,6 +316,13 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("language=jpn");
         psi.ArgumentList.Add("-metadata:s:a:0");
         psi.ArgumentList.Add("title=Japanese");
+        if (hasDub)
+        {
+            psi.ArgumentList.Add("-metadata:s:a:1");
+            psi.ArgumentList.Add("language=eng");
+            psi.ArgumentList.Add("-metadata:s:a:1");
+            psi.ArgumentList.Add("title=English (Dub)");
+        }
 
         for (var i = 0; i < subs.Count; i++)
         {

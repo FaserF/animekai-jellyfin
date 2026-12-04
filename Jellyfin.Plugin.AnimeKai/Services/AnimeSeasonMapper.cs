@@ -46,14 +46,15 @@ internal static class AnimeSeasonMapper
 
         if (isSpecialFormat && !string.Equals(enriched?.Format, "MOVIE", StringComparison.OrdinalIgnoreCase))
         {
-            var baseFromTitle = SpecialSuffixRegex.Replace(rawTitle, "${base}").Trim();
-            baseFromTitle = SeasonSuffixRegex.Replace(baseFromTitle, "${base}").Trim();
+            var baseFromTitle = StripSpecialAndSeasonSuffixes(rawTitle);
             var baseTitle = !string.IsNullOrWhiteSpace(enriched?.ParentSeriesTitle)
-                ? SeasonSuffixRegex.Replace(enriched.ParentSeriesTitle, "${base}").Trim()
+                ? StripSpecialAndSeasonSuffixes(enriched.ParentSeriesTitle)
                 : baseFromTitle;
             baseTitle = MatchExistingFolderByProviderId(enriched?.TvdbId, enriched?.TmdbId, existingTvRoots)
                 ?? MatchExistingFolderName(baseTitle, existingTvRoots)
                 ?? MatchExistingFolderName(baseFromTitle, existingTvRoots)
+                ?? MatchExistingFolderByPrefix(baseTitle, existingTvRoots)
+                ?? MatchExistingFolderByPrefix(baseFromTitle, existingTvRoots)
                 ?? baseTitle;
             return (baseTitle, 0, 0, true);
         }
@@ -101,8 +102,64 @@ internal static class AnimeSeasonMapper
             }
         }
 
-        var canonical = MatchExistingFolderName(workingTitle, existingTvRoots) ?? workingTitle;
-        return (canonical, 1, epOffset, false);
+        var canonical = MatchExistingFolderName(workingTitle, existingTvRoots);
+        if (canonical == null && enriched == null)
+        {
+            var prefixMatch = MatchExistingFolderByPrefix(workingTitle, existingTvRoots);
+            if (!string.IsNullOrWhiteSpace(prefixMatch))
+            {
+                return (prefixMatch, 0, 0, true);
+            }
+        }
+
+        return (canonical ?? workingTitle, 1, epOffset, false);
+    }
+
+    private static string StripSpecialAndSeasonSuffixes(string input)
+    {
+        var current = input.Trim().Trim('-', ':', ' ');
+        for (var i = 0; i < 3; i++)
+        {
+            var next = SpecialSuffixRegex.Replace(current, "${base}").Trim().Trim('-', ':', ' ');
+            next = SeasonSuffixRegex.Replace(next, "${base}").Trim().Trim('-', ':', ' ');
+            next = Regex.Replace(next, @"\s+Cour\s+\d+\s*$", string.Empty, RegexOptions.IgnoreCase).Trim().Trim('-', ':', ' ');
+            if (string.Equals(next, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = next;
+        }
+
+        return current;
+    }
+
+    internal static string? MatchExistingFolderByPrefix(string candidateTitle, IReadOnlyList<string>? tvRoots)
+    {
+        if (string.IsNullOrWhiteSpace(candidateTitle) || tvRoots == null || tvRoots.Count == 0)
+        {
+            return null;
+        }
+
+        var normCandidate = NormalizeTitleKey(Regex.Replace(candidateTitle, @"\s*\(\d{4}\)\s*$", string.Empty));
+        string? bestMatch = null;
+        var bestLen = 0;
+        foreach (var root in tvRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var dirName = Path.GetFileName(dir);
+                var normDir = NormalizeTitleKey(Regex.Replace(dirName, @"\s*\(\d{4}\)\s*$", string.Empty));
+                if (normDir.Length >= 5 && normCandidate.StartsWith(normDir, StringComparison.Ordinal) && normDir.Length > bestLen)
+                {
+                    bestMatch = dirName;
+                    bestLen = normDir.Length;
+                }
+            }
+        }
+
+        return bestMatch;
     }
 
     internal static string? MatchExistingFolderByProviderId(string? tvdbId, string? tmdbId, IReadOnlyList<string>? tvRoots)

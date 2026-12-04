@@ -332,9 +332,23 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         };
 
         var watch = await ConsumetMetadataEnricher.FetchWatchMetadataAsync(_httpClient, strmUrl, Plugin.Instance?.Configuration?.ConsumetApiUrl, _logger, cancellationToken).ConfigureAwait(false);
+        var hasDub = !string.IsNullOrWhiteSpace(watch?.DubUrl);
+        if (hasDub)
+        {
+            mediaStreams.Add(new MediaStream
+            {
+                Type = MediaStreamType.Audio,
+                Index = 2,
+                Codec = "aac",
+                Language = "eng",
+                Title = "English (Dub)",
+                IsDefault = false
+            });
+        }
+
         if (watch?.Subtitles != null)
         {
-            var idx = 2;
+            var idx = hasDub ? 3 : 2;
             foreach (var sub in watch.Subtitles)
             {
                 if (string.IsNullOrWhiteSpace(sub.Url))
@@ -353,45 +367,18 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     IsExternal = true,
                     DeliveryMethod = MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External,
                     DeliveryUrl = $"/AnimeKai/ConsumetSub?url={Uri.EscapeDataString(sub.Url)}",
-                    IsDefault = idx == 3
+                    IsDefault = false
                 });
             }
         }
 
-        var sources = new List<MediaSourceInfo>();
-        if (watch?.Sources != null && watch.Sources.Count > 1)
-        {
-            for (var i = 0; i < watch.Sources.Count; i++)
-            {
-                var src = watch.Sources[i];
-                if (string.IsNullOrWhiteSpace(src.Url))
-                {
-                    continue;
-                }
+        var defaultRuntimeTicks = watch?.DurationSeconds is > 0
+            ? TimeSpan.FromSeconds(watch.DurationSeconds.Value).Ticks
+            : item.RunTimeTicks ?? TimeSpan.FromMinutes(item is MediaBrowser.Controller.Entities.Movies.Movie ? 105 : 24).Ticks;
 
-                var qLabel = string.IsNullOrWhiteSpace(src.Quality) ? "Auto" : src.Quality;
-                sources.Add(new MediaSourceInfo
-                {
-                    Id = $"{item.Id:N}_consumet_{i}",
-                    Name = $"Consumet HLS ({qLabel})",
-                    Path = src.Url,
-                    Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.Http,
-                    Container = src.IsM3U8 ? "hls" : "mp4",
-                    Bitrate = 8000000,
-                    IsRemote = true,
-                    SupportsDirectPlay = false,
-                    SupportsDirectStream = true,
-                    SupportsTranscoding = true,
-                    SupportsProbing = true,
-                    MediaStreams = mediaStreams
-                });
-            }
-        }
-
-        var defaultRuntimeTicks = item.RunTimeTicks ?? TimeSpan.FromMinutes(item is MediaBrowser.Controller.Entities.Movies.Movie ? 105 : 24).Ticks;
-        if (sources.Count == 0)
+        return new[]
         {
-            sources.Add(new MediaSourceInfo
+            new MediaSourceInfo
             {
                 Id = $"{item.Id:N}_consumet",
                 Name = "AnimeKai Consumet Stream (1080p)",
@@ -404,12 +391,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                 SupportsDirectPlay = false,
                 SupportsDirectStream = true,
                 SupportsTranscoding = true,
-                SupportsProbing = true,
+                SupportsProbing = false,
                 MediaStreams = mediaStreams
-            });
-        }
-
-        return sources;
+            }
+        };
     }
 
     private async Task<HttpResponseMessage?> SendWithRetryAsync(string url, int maxAttempts, CancellationToken cancellationToken)

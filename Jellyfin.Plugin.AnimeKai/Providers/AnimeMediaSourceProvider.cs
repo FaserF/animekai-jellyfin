@@ -37,7 +37,7 @@ public class AnimeMediaSourceProvider : IMediaSourceProvider, IHasOrder
     /// <inheritdoc />
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
     {
-        if (item is not Episode || string.IsNullOrWhiteSpace(item.Path))
+        if ((item is not Episode && item is not MediaBrowser.Controller.Entities.Movies.Movie) || string.IsNullOrWhiteSpace(item.Path))
         {
             return Array.Empty<MediaSourceInfo>();
         }

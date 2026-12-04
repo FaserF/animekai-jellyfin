@@ -63,6 +63,8 @@ public class ConsumetEpisode
 public class ConsumetWatchResponse
 {
     [JsonPropertyName("sources")] public List<ConsumetVideoSource>? Sources { get; set; }
+    [JsonPropertyName("dubUrl")] public string? DubUrl { get; set; }
+    [JsonPropertyName("durationSeconds")] public int? DurationSeconds { get; set; }
     [JsonPropertyName("subtitles")] public List<ConsumetSubtitle>? Subtitles { get; set; }
 }
 
