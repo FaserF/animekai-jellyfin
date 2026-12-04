@@ -429,6 +429,9 @@ public class AnimeController : ControllerBase
             : (string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub");
         var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl!;
         Response.Headers["Access-Control-Allow-Origin"] = "*";
+        Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
 
         var cachePath = MkvRemuxHelper.GetConsumetCachePath(provider, episodeId, cat);
         if (System.IO.File.Exists(cachePath))
