@@ -198,7 +198,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                                   enriched?.IsMovie == true ||
                                   (info.Episodes.Count <= 2 && AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
 
-                    var displayShowTitle = enriched?.Title ?? showTitle;
+                    var displayShowTitle = seasonNumber > 1 ? showTitle : (enriched?.Title ?? showTitle);
                     var showPlot = !string.IsNullOrWhiteSpace(enriched?.Plot) ? enriched.Plot : (info.Description ?? string.Empty);
                     var showGenres = enriched?.Genres.Count > 0 ? enriched.Genres : info.Genres;
                     var showPoster = enriched?.PosterUrl ?? info.Image ?? info.Cover;
