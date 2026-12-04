@@ -52,13 +52,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
     public async Task<ProviderSyncResult> SyncEpisodesAsync(SyncContext context, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var config = context.Configuration;
-        var shows = (config.ConsumetSubscribedShows ?? string.Empty)
+        var subscribedShows = (config.ConsumetSubscribedShows ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        if (shows.Length == 0)
-        {
-            return new ProviderSyncResult(ProviderId, DisplayName, true, 0, "Consumet enabled, but no subscribed shows configured in settings.");
-        }
+        var subscribedSet = new HashSet<string>(subscribedShows, StringComparer.OrdinalIgnoreCase);
 
         var baseUrl = EnsureTrailingSlash(config.ConsumetApiUrl);
         if (string.IsNullOrWhiteSpace(config.ConsumetApiUrl) || baseUrl.Contains("api.consumet.org", StringComparison.OrdinalIgnoreCase))
@@ -68,6 +64,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         }
 
         var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "gogoanime" : config.ConsumetProvider.ToLowerInvariant();
+        var trendingSlugs = config.EnableConsumetTrending
+            ? await ConsumetTrendingHelper.FetchTrendingSlugsAsync(_httpClient, baseUrl, provider, config.ConsumetTrendingFeed, config.ConsumetTrendingLimit, _logger, cancellationToken).ConfigureAwait(false)
+            : new List<string>();
+        var trendingSet = new HashSet<string>(trendingSlugs, StringComparer.OrdinalIgnoreCase);
+        var shows = subscribedShows.Concat(trendingSlugs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (shows.Length == 0)
+        {
+            return new ProviderSyncResult(ProviderId, DisplayName, true, 0, "Consumet enabled, but no subscribed or trending shows configured.");
+        }
+
         var targetBaseDir = ResolveTargetDirectory(config, context.StorageRoot);
         Directory.CreateDirectory(targetBaseDir);
 
@@ -198,6 +204,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     var targetShowDir = isMovie ? probeMovieDir : probeTvDir;
                     Directory.CreateDirectory(targetShowDir);
+                    ConsumetTrendingHelper.UpdateTrendingMarker(targetShowDir, showSlug, subscribedSet.Contains(showSlug));
 
                     var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
                     if ((needsEnrich && seasonNumber == 1 && episodeOffset == 0) || !File.Exists(nfoPath))
@@ -313,7 +320,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        return new ProviderSyncResult(ProviderId, DisplayName, true, totalSynced, $"Consumet synced {totalSynced} episodes across {shows.Length} subscribed series.");
+        if (config.EnableConsumetTrending && trendingSet.Count > 0)
+        {
+            var roots = new[] { AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir), AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), targetBaseDir };
+            ConsumetTrendingHelper.PruneExpiredTrendingFolders(roots, subscribedSet, trendingSet, config.ConsumetTrendingGraceDays, _logger);
+        }
+
+        return new ProviderSyncResult(ProviderId, DisplayName, true, totalSynced, $"Consumet synced {totalSynced} episodes across {shows.Length} series ({trendingSet.Count} trending).");
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime FetchedUtc, ConsumetWatchResponse Watch)> WatchCache = new();

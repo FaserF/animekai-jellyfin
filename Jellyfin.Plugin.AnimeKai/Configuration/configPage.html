@@ -285,6 +285,10 @@
                                 <input is="emby-input" type="text" id="txtConsumetAnimeSlugs" name="ConsumetAnimeSlugs" class="emby-input" placeholder="steinsgate, chainsaw-man" />
                                 <div class="fieldDescription">Comma-separated anime identifiers to scrape and synchronize as .strm libraries.</div>
                             </div>
+                            <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="chkEnableConsumetTrending" /><span>Enable Rotating Trending Auto-Sync</span></label></div>
+                            <div class="selectContainer"><label class="selectLabel" for="selectConsumetTrendingFeed">Trending Feed</label><select is="emby-select" id="selectConsumetTrendingFeed" class="emby-select"><option value="top-airing">Top Airing [Default]</option><option value="trending">Home Trending</option><option value="most-popular">Most Popular</option><option value="most-favorite">Most Favorite</option></select></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetTrendingLimit">Trending Max Titles</label><input is="emby-input" type="number" id="txtConsumetTrendingLimit" min="1" max="40" class="emby-input" /></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetTrendingGraceDays">Trending Retention Grace Days</label><input is="emby-input" type="number" id="txtConsumetTrendingGraceDays" min="0" max="90" class="emby-input" /></div>
                         </div>
                     </div>
                     <!-- Sync Status & Manual Action -->
@@ -416,6 +420,10 @@
                     page.querySelector("#selectConsumetPreferredAudio").value = config.ConsumetPreferredAudio || "dub";
                     page.querySelector("#chkConsumetDefaultSubtitles").checked = config.ConsumetEnableSubtitlesByDefault === true;
                     page.querySelector("#txtConsumetAnimeSlugs").value = config.ConsumetSubscribedShows || "";
+                    page.querySelector("#chkEnableConsumetTrending").checked = config.EnableConsumetTrending === true;
+                    page.querySelector("#selectConsumetTrendingFeed").value = config.ConsumetTrendingFeed || "top-airing";
+                    page.querySelector("#txtConsumetTrendingLimit").value = config.ConsumetTrendingLimit || 10;
+                    page.querySelector("#txtConsumetTrendingGraceDays").value = config.ConsumetTrendingGraceDays !== undefined ? config.ConsumetTrendingGraceDays : 7;
 
                     // Seerr
                     page.querySelector("#txtSeerrUrl").value = config.SeerrUrl || "";
@@ -546,6 +554,11 @@
                         config.ConsumetPreferredAudio = page.querySelector("#selectConsumetPreferredAudio").value || "dub";
                         config.ConsumetEnableSubtitlesByDefault = page.querySelector("#chkConsumetDefaultSubtitles").checked;
                         config.ConsumetSubscribedShows = page.querySelector("#txtConsumetAnimeSlugs").value.trim();
+                        config.EnableConsumetTrending = page.querySelector("#chkEnableConsumetTrending").checked;
+                        config.ConsumetTrendingFeed = page.querySelector("#selectConsumetTrendingFeed").value || "top-airing";
+                        config.ConsumetTrendingLimit = parseInt(page.querySelector("#txtConsumetTrendingLimit").value, 10) || 10;
+                        var graceVal = parseInt(page.querySelector("#txtConsumetTrendingGraceDays").value, 10);
+                        config.ConsumetTrendingGraceDays = isNaN(graceVal) ? 7 : graceVal;
 
                         // Seerr
                         config.SeerrUrl = page.querySelector("#txtSeerrUrl").value.trim();

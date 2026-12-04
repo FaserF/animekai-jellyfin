@@ -344,6 +344,26 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool ConsumetEnableSubtitlesByDefault { get; set; } = false;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether rotating trending/popular anime auto-sync is enabled (default: false).
+    /// </summary>
+    public bool EnableConsumetTrending { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the upstream feed for rotating trending auto-sync ("top-airing", "trending", "most-popular", or "most-favorite").
+    /// </summary>
+    public string ConsumetTrendingFeed { get; set; } = "top-airing";
+
+    /// <summary>
+    /// Gets or sets the maximum number of trending anime titles to sync (default: 10).
+    /// </summary>
+    public int ConsumetTrendingLimit { get; set; } = 10;
+
+    /// <summary>
+    /// Gets or sets the grace period in days before removing a trending series that dropped off the feed (default: 7).
+    /// </summary>
+    public int ConsumetTrendingGraceDays { get; set; } = 7;
+
     // ==========================================
     // Seerr Integration & User Request Portal
     // ==========================================
