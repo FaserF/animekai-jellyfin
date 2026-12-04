@@ -47,10 +47,14 @@ internal static class AnimeSeasonMapper
         if (isSpecialFormat && !string.Equals(enriched?.Format, "MOVIE", StringComparison.OrdinalIgnoreCase))
         {
             var baseFromTitle = SpecialSuffixRegex.Replace(rawTitle, "${base}").Trim();
+            baseFromTitle = SeasonSuffixRegex.Replace(baseFromTitle, "${base}").Trim();
             var baseTitle = !string.IsNullOrWhiteSpace(enriched?.ParentSeriesTitle)
                 ? SeasonSuffixRegex.Replace(enriched.ParentSeriesTitle, "${base}").Trim()
                 : baseFromTitle;
-            baseTitle = MatchExistingFolderName(baseTitle, existingTvRoots) ?? baseTitle;
+            baseTitle = MatchExistingFolderByProviderId(enriched?.TvdbId, enriched?.TmdbId, existingTvRoots)
+                ?? MatchExistingFolderName(baseTitle, existingTvRoots)
+                ?? MatchExistingFolderName(baseFromTitle, existingTvRoots)
+                ?? baseTitle;
             return (baseTitle, 0, 0, true);
         }
 
@@ -73,9 +77,73 @@ internal static class AnimeSeasonMapper
             return (baseTitle, seasonNum, epOffset, false);
         }
 
-        // 4. Direct match against AniList PARENT/PREQUEL TV title when title differs from Season 1
+        // 4. Direct match against AniList PARENT/PREQUEL TV title or AniZip TVDB/TMDB ID when title differs from Season 1
+        if (enriched != null && (enriched.SequelNumber >= 2 || !string.IsNullOrWhiteSpace(enriched.ParentSeriesTitle)))
+        {
+            var idMatched = MatchExistingFolderByProviderId(enriched.TvdbId, enriched.TmdbId, existingTvRoots);
+            if (!string.IsNullOrWhiteSpace(idMatched))
+            {
+                var seqNum = enriched.SequelNumber is >= 2 ? enriched.SequelNumber.Value : 2;
+                return (idMatched, seqNum, epOffset, false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(enriched.ParentSeriesTitle))
+            {
+                var parentBase = SeasonSuffixRegex.Replace(enriched.ParentSeriesTitle, "${base}").Trim();
+                parentBase = Regex.Replace(parentBase, @"\s+Cour\s+\d+\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
+                var parentMatched = MatchExistingFolderName(enriched.ParentSeriesTitle, existingTvRoots)
+                    ?? MatchExistingFolderName(parentBase, existingTvRoots);
+                if (!string.IsNullOrWhiteSpace(parentMatched) || enriched.SequelNumber is >= 2)
+                {
+                    var seqNum = enriched.SequelNumber is >= 2 ? enriched.SequelNumber.Value : 2;
+                    return (parentMatched ?? parentBase, seqNum, epOffset, false);
+                }
+            }
+        }
+
         var canonical = MatchExistingFolderName(workingTitle, existingTvRoots) ?? workingTitle;
         return (canonical, 1, epOffset, false);
+    }
+
+    internal static string? MatchExistingFolderByProviderId(string? tvdbId, string? tmdbId, IReadOnlyList<string>? tvRoots)
+    {
+        if ((string.IsNullOrWhiteSpace(tvdbId) && string.IsNullOrWhiteSpace(tmdbId)) || tvRoots == null || tvRoots.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (var root in tvRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var nfo = Path.Combine(dir, "tvshow.nfo");
+                if (!File.Exists(nfo)) continue;
+                try
+                {
+                    var txt = File.ReadAllText(nfo);
+                    if ((!string.IsNullOrWhiteSpace(tvdbId) &&
+                         (txt.Contains($">{tvdbId}</tvdbid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tvdb\">{tvdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tvdb\" default=\"false\">{tvdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tvdb\" default=\"true\">{tvdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase))) ||
+                        (!string.IsNullOrWhiteSpace(tmdbId) &&
+                         (txt.Contains($">{tmdbId}</tmdbid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tmdb\">{tmdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tmdb\" default=\"false\">{tmdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase) ||
+                          txt.Contains($"type=\"tmdb\" default=\"true\">{tmdbId}</uniqueid>", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        return Path.GetFileName(dir);
+                    }
+                }
+                catch (IOException)
+                {
+                    // Skip unreadable NFO
+                }
+            }
+        }
+
+        return null;
     }
 
     internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset) ResolveCanonicalSeriesAndSeason(string showTitle, string showSlug)

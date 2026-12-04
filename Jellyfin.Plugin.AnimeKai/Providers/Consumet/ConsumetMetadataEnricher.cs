@@ -144,6 +144,7 @@ internal static class ConsumetMetadataEnricher
         """;
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime FetchedUtc, ConsumetWatchResponse Watch)> WatchCache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime FetchedUtc, EnrichedSeriesMeta Meta)> SeriesCache = new(StringComparer.OrdinalIgnoreCase);
 
     internal static async Task<ConsumetWatchResponse?> FetchWatchMetadataAsync(
         HttpClient httpClient,
@@ -222,6 +223,12 @@ internal static class ConsumetMetadataEnricher
             return null;
         }
 
+        var cacheKey = searchTitle.Trim();
+        if (SeriesCache.TryGetValue(cacheKey, out var cachedSeries) && (DateTime.UtcNow - cachedSeries.FetchedUtc).TotalHours < 12)
+        {
+            return cachedSeries.Meta;
+        }
+
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, "https://graphql.anilist.co")
@@ -266,8 +273,9 @@ internal static class ConsumetMetadataEnricher
                         continue;
                     }
 
-                    if (edge.TryGetProperty("node", out var nodeEl) &&
-                        string.Equals(GetStr(nodeEl, "format"), "TV", StringComparison.OrdinalIgnoreCase) &&
+                    var nodeFmt = edge.TryGetProperty("node", out var nodeEl) ? GetStr(nodeEl, "format") : null;
+                    if ((string.Equals(nodeFmt, "TV", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(nodeFmt, "ONA", StringComparison.OrdinalIgnoreCase)) &&
                         nodeEl.TryGetProperty("title", out var ntEl))
                     {
                         parentTitle = GetStr(ntEl, "english") ?? GetStr(ntEl, "romaji");
@@ -320,16 +328,17 @@ internal static class ConsumetMetadataEnricher
             string? imdbId = null;
             string? tmdbId = null;
             string? tvdbId = null;
+            int? aniZipSeason = null;
             var episodes = new Dictionary<int, EnrichedEpisodeMeta>();
 
             if (alId > 0)
             {
-                (imdbId, tmdbId, tvdbId, var zipPoster, var zipBanner) = await FetchAniZipAsync(httpClient, alId, episodes, logger, cancellationToken).ConfigureAwait(false);
+                (imdbId, tmdbId, tvdbId, var zipPoster, var zipBanner, aniZipSeason) = await FetchAniZipAsync(httpClient, alId, episodes, logger, cancellationToken).ConfigureAwait(false);
                 posterUrl ??= zipPoster;
                 bannerUrl ??= zipBanner;
             }
 
-            return new EnrichedSeriesMeta(
+            var result = new EnrichedSeriesMeta(
                 title!,
                 romajiTitle,
                 plot,
@@ -345,8 +354,10 @@ internal static class ConsumetMetadataEnricher
                 isMovie,
                 alFormat,
                 parentTitle,
-                null,
+                aniZipSeason,
                 malId);
+            SeriesCache[cacheKey] = (DateTime.UtcNow, result);
+            return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -371,7 +382,7 @@ internal static class ConsumetMetadataEnricher
         await TryDownloadAsync(httpClient, bannerUrl, Path.Combine(showDir, "backdrop.jpg"), logger, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<(string? ImdbId, string? TmdbId, string? TvdbId, string? Poster, string? Banner)> FetchAniZipAsync(
+    private static async Task<(string? ImdbId, string? TmdbId, string? TvdbId, string? Poster, string? Banner, int? SeasonNumber)> FetchAniZipAsync(
         HttpClient httpClient,
         int aniListId,
         Dictionary<int, EnrichedEpisodeMeta> episodes,
@@ -385,7 +396,7 @@ internal static class ConsumetMetadataEnricher
             using var resp = await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                return (null, null, null, null, null);
+                return (null, null, null, null, null, null);
             }
 
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
@@ -421,6 +432,7 @@ internal static class ConsumetMetadataEnricher
                 }
             }
 
+            int? seasonNumber = null;
             if (root.TryGetProperty("episodes", out var epsEl) && epsEl.ValueKind == JsonValueKind.Object)
             {
                 foreach (var prop in epsEl.EnumerateObject())
@@ -431,6 +443,10 @@ internal static class ConsumetMetadataEnricher
                     }
 
                     var epObj = prop.Value;
+                    if (!seasonNumber.HasValue && epObj.TryGetProperty("seasonNumber", out var snEl) && snEl.TryGetInt32(out var snVal) && snVal > 0)
+                    {
+                        seasonNumber = snVal;
+                    }
                     string? epTitle = null;
                     if (epObj.TryGetProperty("title", out var epTitleEl) && epTitleEl.ValueKind == JsonValueKind.Object)
                     {
@@ -446,12 +462,12 @@ internal static class ConsumetMetadataEnricher
                 }
             }
 
-            return (imdbId, tmdbId, tvdbId, poster, banner);
+            return (imdbId, tmdbId, tvdbId, poster, banner, seasonNumber);
         }
         catch (Exception ex)
         {
             logger.LogDebug(ex, "ani.zip lookup failed for AniList {Id}", aniListId);
-            return (null, null, null, null, null);
+            return (null, null, null, null, null, null);
         }
     }
 

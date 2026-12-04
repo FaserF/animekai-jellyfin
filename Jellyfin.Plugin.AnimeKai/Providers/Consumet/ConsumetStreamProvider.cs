@@ -132,34 +132,59 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     var tvRoots = new[] { AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir), targetBaseDir, "/data/tv" };
                     var (showTitle, seasonNumber, episodeOffset, isDynamicSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, null, tvRoots);
-                    if (isDynamicSpecial && seasonNumber == 0)
-                    {
-                        seasonNumber = 0;
-                    }
                     var safeTitle = Sanitize(showTitle);
-                    var probeTvDir = Path.Combine(
-                        string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
-                            ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
-                            : targetBaseDir,
-                        safeTitle);
+                    var resolvedTvRoot = string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
+                        ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
+                        : targetBaseDir;
+                    var probeTvDir = Path.Combine(resolvedTvRoot, safeTitle);
                     var probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
 
-                    var existingTvNfo = Path.Combine(probeTvDir, "tvshow.nfo");
-                    var existingMovieNfo = Path.Combine(probeMovieDir, "movie.nfo");
-                    var existingNfoPath = File.Exists(existingMovieNfo) ? existingMovieNfo : existingTvNfo;
-                    var existingNfoText = File.Exists(existingNfoPath)
-                        ? await File.ReadAllTextAsync(existingNfoPath, cancellationToken).ConfigureAwait(false)
-                        : string.Empty;
-                    var needsEnrich = string.IsNullOrWhiteSpace(existingNfoText) ||
-                                      existingNfoText.Contains("Streamed via HiAnime / Consumet HLS Gateway", StringComparison.OrdinalIgnoreCase) ||
-                                      existingNfoText.Contains("<plot />", StringComparison.OrdinalIgnoreCase) ||
-                                      existingNfoText.Contains("<lockdata>false</lockdata>", StringComparison.OrdinalIgnoreCase) ||
-                                      (!existingNfoText.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
-                                       !existingNfoText.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase));
+                    static bool CheckNeedsEnrich(string tvDir, string movieDir)
+                    {
+                        var tvNfo = Path.Combine(tvDir, "tvshow.nfo");
+                        var mvNfo = Path.Combine(movieDir, "movie.nfo");
+                        var nfo = File.Exists(mvNfo) ? mvNfo : tvNfo;
+                        if (!File.Exists(nfo))
+                        {
+                            return true;
+                        }
 
+                        var txt = File.ReadAllText(nfo);
+                        return string.IsNullOrWhiteSpace(txt) ||
+                               txt.Contains("Streamed via HiAnime / Consumet HLS Gateway", StringComparison.OrdinalIgnoreCase) ||
+                               txt.Contains("<plot />", StringComparison.OrdinalIgnoreCase) ||
+                               txt.Contains("<lockdata>false</lockdata>", StringComparison.OrdinalIgnoreCase) ||
+                               (!txt.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
+                                !txt.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase) &&
+                                !txt.Contains("type=\"imdb\"", StringComparison.OrdinalIgnoreCase) &&
+                                !txt.Contains("type=\"tmdb\"", StringComparison.OrdinalIgnoreCase));
+                    }
+
+                    var needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir);
                     EnrichedSeriesMeta? enriched = (needsEnrich || seasonNumber > 1 || episodeOffset > 0)
                         ? await ConsumetMetadataEnricher.FetchAsync(_httpClient, rawShowTitle, _logger, cancellationToken).ConfigureAwait(false)
                         : null;
+
+                    if (enriched != null)
+                    {
+                        var (dynTitle, dynSeason, dynOffset, dynSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, enriched, tvRoots);
+                        if (dynSpecial && info.Episodes.Count > 6 &&
+                            !rawShowTitle.Contains("OVA", StringComparison.OrdinalIgnoreCase) &&
+                            !rawShowTitle.Contains("Special", StringComparison.OrdinalIgnoreCase))
+                        {
+                            dynSpecial = false;
+                            dynSeason = enriched.SequelNumber is >= 2 ? enriched.SequelNumber.Value : 2;
+                        }
+
+                        showTitle = dynTitle;
+                        seasonNumber = dynSeason;
+                        episodeOffset = dynOffset;
+                        isDynamicSpecial = dynSpecial;
+                        safeTitle = Sanitize(showTitle);
+                        probeTvDir = Path.Combine(resolvedTvRoot, safeTitle);
+                        probeMovieDir = Path.Combine(AnimeStorageLinker.ResolveMoviesStorageRoot(context.StorageRoot), safeTitle);
+                        needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir);
+                    }
 
                     var isMovie = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
                                   enriched?.IsMovie == true ||
