@@ -89,5 +89,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<AnimeRequestService>();
         serviceCollection.AddSingleton<IAnimeSyncService, AnimeSyncService>();
         serviceCollection.AddSingleton<IMediaSourceProvider, AnimeMediaSourceProvider>();
+        serviceCollection.AddSingleton<MediaBrowser.Controller.MediaSegments.IMediaSegmentProvider, AnimeMediaSegmentProvider>();
     }
 }
