@@ -16,7 +16,7 @@ public class MovieTvTests
         var config = new PluginConfiguration
         {
             PublicServerUrl = "https://stream.example.com",
-            StreamSigningSecret = "super-secret-test-key"
+            StreamSigningSecret = "REDACTED_SECRET_76404"
         };
 
         var url = MovieTvStreamProvider.BuildSignedStreamUrl(config, "cinemeta", "tt1375666", "tt1375666");
