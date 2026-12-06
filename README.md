@@ -19,6 +19,7 @@
 ## 🔒 100% Direct TLS/HTTPS & Zero-Torrent Policy
 
 All streaming pointers (`.strm`) and downloads strictly use **direct, private 1:1 client HTTPS connections** to official content distribution points (Cloudflare-fronted CDNs, Pixeldrain Direct API, self-hosted Consumet HLS Gateways).
+
 - **Zero BitTorrent / P2P Swarms**: No torrent protocols, no DHT querying, and no background upload/seeding.
 - **Zero Public IP Leakage**: Eliminates copyright strike and legal exposure common in public peer-to-peer swarms.
 - **Instant Playback**: Video files stream directly into Jellyfin player clients without saturating server NVMe or local disk space.
@@ -28,7 +29,7 @@ All streaming pointers (`.strm`) and downloads strictly use **direct, private 1:
 ## 🌟 Supported Providers
 
 | Provider | ID | Description | Primary Sources & Format |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **Re:Zero - The Perfect Run** | `rezero` | Chronological narrative fan re-cut removing Subaru's deaths/loops. Seamless arcs 1–6. | Fast Adaptive HLS Master (`index.m3u8`) & Direct 1080p MP4 |
 | **One Pace** | `onepace` | Definitive manga-accurate cut of One Piece (Seasons 1..34 matching arcs). Eliminates 45%+ filler and pacing bloat. | Official Pixeldrain Direct HTTPS API (`1080p` / `720p`, Sub / Dub) |
 | **Naruto Kai** | `narutokai` | 72 feature-length volume episodes matching Masashi Kishimoto's manga Volumes 1–72 (Chapters 1–700). Zero filler. | Direct HTTPS Stream Pointers & NFO Chapters |
@@ -77,8 +78,9 @@ flowchart TD
 On a fresh install, all external providers default to `false` until enabled by the administrator in the Jellyfin Dashboard.
 
 ### Global Settings
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `OfferAllQualitiesInPlayer` | `bool` | `true` | Injects alternate streams (HLS, dubs, clean subs) into player menus. |
 | `EnableAutoSync` | `bool` | `true` | Background task checks for new releases periodically. |
 | `SyncIntervalHours` | `int` | `12` | Frequency of background synchronization (1–168 hours). |
@@ -86,8 +88,9 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `DedicatedStoragePath` | `string` | `""` | Directory for physical stream files (blank = auto-detect). |
 
 ### Provider: Re:Zero - The Perfect Run
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `EnableRezero` | `bool` | `false` | Enables Re:Zero - The Perfect Run synchronization. |
 | `IntegrationMode` | `string` | `"SpecialSeason"` | `"SpecialSeason"` (Season 00 in existing show) or `"StandaloneSeries"`. |
 | `SyncMode` | `string` | `"Stream"` | `"Stream"` (.strm pointers) or `"Download"` (HTTPS MP4 downloads). |
@@ -96,18 +99,20 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `PreferredCaptions` | `string` | `"cc"` | `"cc"` (burned-in CC) or `"clean"` (no hardsubs). |
 
 ### Provider: One Pace
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `EnableOnePace` | `bool` | `false` | Enables One Pace synchronization. |
 | `OnePaceIntegrationMode` | `string` | `"StandaloneSeries"` | `"StandaloneSeries"` (Seasons 1..38 matching manga arcs) or `"SpecialSeason"`. |
-| `OnePaceTargetLibraryPath`| `string` | `""` | Destination anime library folder (blank = auto-detect). |
+| `OnePaceTargetLibraryPath` | `string` | `""` | Destination anime library folder (blank = auto-detect). |
 | `OnePacePreferredQuality` | `int` | `1080` | Preferred stream quality (`1080`, `720`). |
 | `OnePaceLanguage` | `string` | `"sub"` | `"sub"` (Japanese + English Subtitles) or `"dub"`. |
 | `OnePacePixeldrainApiKey` | `string` | `""` | Optional Pixeldrain Pro API key for higher rate limits. |
 
 ### Provider: Naruto Kai & Bleach Kai
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `EnableNarutoKai` | `bool` | `false` | Enables 72-volume Naruto Kai synchronization with locked TVDB ID `78857` and official TVDB poster/banner download. |
 | `NarutoKaiTargetLibraryPath` | `string` | `""` | Destination anime library folder. |
 | `NarutoKaiLanguage` | `string` | `"sub"` | `"sub"` (Japanese + Subs) or `"dub"`. |
@@ -118,8 +123,9 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `BleachKaiBaseStreamUrl` | `string` | `""` | Optional custom base HTTPS stream URL override. |
 
 ### Provider: Consumet HLS Gateway
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `EnableConsumet` | `bool` | `false` | Enables on-demand scraping via self-hosted `consumet-proxy` container. |
 | `ConsumetIntegrationMode` | `string` | `"DedicatedLibrary"` | `"DedicatedLibrary"` (isolated `/data/animekai/Consumet/`, default) or `"Integrated"` (merged with TV shows). |
 | `ConsumetApiUrl` | `string` | `"http://consumet-proxy:3000"` | Base URL to self-hosted Consumet proxy container. |
@@ -133,7 +139,9 @@ On a fresh install, all external providers default to `false` until enabled by t
 | `ConsumetTrendingGraceDays` | `int` | `7` | Days a dropped trending title is kept before pruning (folders with `.trending-managed` are removed unless pinned in `ConsumetSubscribedShows`). |
 
 #### Bundled Companion `consumet-proxy` Container
+
 The repository includes the companion Node.js HLS/metadata proxy under [`consumet-proxy/`](consumet-proxy/):
+
 ```yaml
 services:
   consumet-proxy:
@@ -143,13 +151,15 @@ services:
     ports:
       - "3000:3000"
 ```
+
 - **Multi-Version & Multi-Audio**: Generates paired `- [English (Dub)].strm` / `.nfo` and `- [Japanese (Sub)].strm` / `.nfo` files, prioritizes the requested audio track in multi-audio HLS streams, injects Matroska EBML `Duration` on live `pipe:1` remuxes, and sets `Cache-Control: no-store` to prevent CDN caching of transient stream errors.
 - **AniSkip v2 & NFO Segments**: `AnimeMediaSegmentProvider` populates native Jellyfin `Intro` / `Outro` / `Recap` segments and timeline chapters (with `429` rate-limit backoff) without interference from third-party segment plugins.
 - **DNS Sinkhole Resilience**: `consumet-proxy` automatically falls back to `1.1.1.1` / `8.8.8.8` when local DNS returns `0.0.0.0` / `::` for upstream HLS CDNs.
 
 ### *Arr Provider (Prowlarr / Sonarr / Radarr / Seerr)
+
 | Setting | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `EnableArrIndexer` | `bool` | `true` | Exposes Newznab (`/AnimeKai/Newznab`) and SABnzbd (`/AnimeKai/Sabnzbd/api`) endpoints. |
 | `ArrApiKey` | `string` | Auto-generated | 32-char API key required by Prowlarr, Sonarr, and Radarr. |
 | `ArrFulfillmentMode` | `string` | `"Strm"` | `"Strm"` (instant zero-space `.strm` + `.nfo` in `/data/animekai/`) or `"MkvImport"` (remuxed `.mkv` for Sonarr/Radarr import). |
@@ -177,6 +187,7 @@ services:
 ## 🎬 Non-Anime Movies & TV Streaming (Zero-Torrent & Encrypted)
 
 The plugin integrates non-torrent Movie and TV Show streaming alongside AnimeKai with full Radarr/Sonarr/Seerr and Auto-Trending parity:
+
 - **Providers (`consumet-proxy`)**: Supports `@consumet/extensions` `MOVIES` (`flixhq`, `sflix`, `himovies`, `goku`, `dramacool`), Stremio `cinemeta` metadata/trending fallback, and extensible Tier-2 FMHY HTTPS/HLS extractors (`consumet-proxy/fmhyExtractors.js`). Torrent and magnet links are strictly blocked.
 - **Encrypted & Authenticated Transport (`consumet-proxy/security.js`)**:
   - **DNS-over-HTTPS (DoH)**: Resolves upstream hostnames over TLS (`cloudflare-dns.com` / `dns.google`) when container DNS is unavailable.
@@ -190,6 +201,7 @@ The plugin integrates non-torrent Movie and TV Show streaming alongside AnimeKai
 ## 📡 REST API & Backward Compatibility
 
 The plugin exposes full REST endpoints under `/AnimeKai/*` and maintains 100% backward compatibility with legacy `/Rezero/*` callers:
+
 - **`GET /AnimeKai/Status`** (or `/Rezero/Status`): Returns overall health, active providers, and episode counts.
 - **`GET /AnimeKai/Providers`**: Returns the list of registered stream providers and their current status.
 - **`POST /AnimeKai/Sync`** (or `/Rezero/Sync`): Triggers immediate multi-provider synchronization (supports optional `?provider=onepace` parameter).
@@ -200,11 +212,13 @@ The plugin exposes full REST endpoints under `/AnimeKai/*` and maintains 100% ba
 ## 🛠️ Local Build & Development
 
 Run the automated local test and build runner:
+
 ```powershell
 ./build-local.ps1
 ```
 
 Or run via the .NET 10 SDK:
+
 ```bash
 dotnet restore
 dotnet build -c Release
