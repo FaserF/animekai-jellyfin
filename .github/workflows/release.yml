@@ -125,10 +125,12 @@ jobs:
 
           echo "Calculated version: $DISPLAY_VER (assembly: $ASSEMBLY_VERSION)"
           echo "Calculated tag: $TAG"
-          echo "version=$DISPLAY_VER" >> "$GITHUB_OUTPUT"
-          echo "assembly_version=$ASSEMBLY_VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$DISPLAY_VER"
+            echo "assembly_version=$ASSEMBLY_VERSION"
+            echo "tag=$TAG"
+            echo "is_prerelease=$IS_PRE"
+          } >> "$GITHUB_OUTPUT"
 
   build-and-publish:
     name: Build, Package & Publish Release
