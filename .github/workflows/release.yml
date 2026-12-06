@@ -62,7 +62,7 @@ jobs:
 
           LATEST_TAG=$(git tag -l "v*" --sort=-v:refname 2>/dev/null | head -n 1)
           echo "Latest tag: ${LATEST_TAG}"
-          echo "from_tag=${LATEST_TAG}" >> $GITHUB_OUTPUT
+          echo "from_tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
 
           if [ -n "$OVERRIDE" ]; then
             RAW_VER="${OVERRIDE#v}"
@@ -125,10 +125,10 @@ jobs:
 
           echo "Calculated version: $DISPLAY_VER (assembly: $ASSEMBLY_VERSION)"
           echo "Calculated tag: $TAG"
-          echo "version=$DISPLAY_VER" >> $GITHUB_OUTPUT
-          echo "assembly_version=$ASSEMBLY_VERSION" >> $GITHUB_OUTPUT
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "is_prerelease=$IS_PRE" >> $GITHUB_OUTPUT
+          echo "version=$DISPLAY_VER" >> "$GITHUB_OUTPUT"
+          echo "assembly_version=$ASSEMBLY_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
 
   build-and-publish:
     name: Build, Package & Publish Release
