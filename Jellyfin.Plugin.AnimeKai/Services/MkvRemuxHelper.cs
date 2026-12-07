@@ -404,9 +404,9 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("make_zero");
         psi.ArgumentList.Add("-start_at_zero");
         psi.ArgumentList.Add("-analyzeduration");
-        psi.ArgumentList.Add("5000000");
+        psi.ArgumentList.Add(isPipe ? "1500000" : "5000000");
         psi.ArgumentList.Add("-probesize");
-        psi.ArgumentList.Add("5000000");
+        psi.ArgumentList.Add(isPipe ? "1500000" : "5000000");
         foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504", "-reconnect_delay_max", "5", "-rw_timeout", "30000000", "-i", streamUrl })
         {
             psi.ArgumentList.Add(opt);
