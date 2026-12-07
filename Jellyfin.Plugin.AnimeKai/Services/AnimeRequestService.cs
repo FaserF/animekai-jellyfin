@@ -27,6 +27,7 @@ public sealed record AnimeRequestRecord(
 /// </summary>
 public class AnimeRequestService
 {
+    private static readonly SemaphoreSlim ConfigGate = new(1, 1);
     private readonly IAnimeSyncService _syncService;
     private readonly SeerrBridgeService _seerrBridge;
     private readonly ILogger<AnimeRequestService> _logger;
@@ -67,41 +68,49 @@ public class AnimeRequestService
 
         // Check if it matches a built-in fan-edit provider first
         string? matchedProvider = null;
-        if (title.Contains("One Piece", StringComparison.OrdinalIgnoreCase) || title.Contains("One Pace", StringComparison.OrdinalIgnoreCase))
+        await ConfigGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            matchedProvider = "onepace";
-            config.EnableOnePace = true;
-        }
-        else if (title.Contains("Naruto", StringComparison.OrdinalIgnoreCase))
-        {
-            matchedProvider = "narutokai";
-            config.EnableNarutoKai = true;
-        }
-        else if (title.Contains("Bleach", StringComparison.OrdinalIgnoreCase))
-        {
-            matchedProvider = "bleachkai";
-            config.EnableBleachKai = true;
-        }
-        else if (title.Contains("Re:Zero", StringComparison.OrdinalIgnoreCase) || title.Contains("Re: Zero", StringComparison.OrdinalIgnoreCase))
-        {
-            matchedProvider = "rezero";
-            config.EnableRezero = true;
-        }
-        else
-        {
-            matchedProvider = "consumet";
-            config.EnableConsumet = true;
-            var existing = (config.ConsumetSubscribedShows ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
-            if (!existing.Contains(effectiveSlug, StringComparer.OrdinalIgnoreCase))
+            if (title.Contains("One Piece", StringComparison.OrdinalIgnoreCase) || title.Contains("One Pace", StringComparison.OrdinalIgnoreCase))
             {
-                existing.Add(effectiveSlug);
-                config.ConsumetSubscribedShows = string.Join(",", existing);
+                matchedProvider = "onepace";
+                config.EnableOnePace = true;
             }
-        }
+            else if (title.Contains("Naruto", StringComparison.OrdinalIgnoreCase))
+            {
+                matchedProvider = "narutokai";
+                config.EnableNarutoKai = true;
+            }
+            else if (title.Contains("Bleach", StringComparison.OrdinalIgnoreCase))
+            {
+                matchedProvider = "bleachkai";
+                config.EnableBleachKai = true;
+            }
+            else if (title.Contains("Re:Zero", StringComparison.OrdinalIgnoreCase) || title.Contains("Re: Zero", StringComparison.OrdinalIgnoreCase))
+            {
+                matchedProvider = "rezero";
+                config.EnableRezero = true;
+            }
+            else
+            {
+                matchedProvider = "consumet";
+                config.EnableConsumet = true;
+                var existing = (config.ConsumetSubscribedShows ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToList();
+                if (!existing.Contains(effectiveSlug, StringComparer.OrdinalIgnoreCase))
+                {
+                    existing.Add(effectiveSlug);
+                    config.ConsumetSubscribedShows = string.Join(",", existing);
+                }
+            }
 
-        Plugin.Instance?.SaveConfiguration();
+            Plugin.Instance?.SaveConfiguration();
+        }
+        finally
+        {
+            ConfigGate.Release();
+        }
 
         var user = string.IsNullOrWhiteSpace(requestedBy) ? "Jellyfin User" : requestedBy;
         var initialRecord = new AnimeRequestRecord(
@@ -119,8 +128,14 @@ public class AnimeRequestService
         // Run sync in background with independent CancellationToken so HTTP client timeouts never cancel the sync
         _ = Task.Run(async () =>
         {
+            var prevSlug = Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.RequestedSlugContext.Value;
             try
             {
+                if (string.Equals(matchedProvider, "consumet", StringComparison.OrdinalIgnoreCase))
+                {
+                    Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.RequestedSlugContext.Value = effectiveSlug;
+                }
+
                 var syncResult = await _syncService.SyncAllAsync(matchedProvider, CancellationToken.None).ConfigureAwait(false);
                 var status = syncResult.Success && syncResult.TotalEpisodesSynced > 0 ? "Available" : "Pending";
                 var msg = syncResult.TotalEpisodesSynced > 0
@@ -148,6 +163,10 @@ public class AnimeRequestService
                     Status = "Pending",
                     Message = $"Sync error on {matchedProvider}: {ex.Message}"
                 };
+            }
+            finally
+            {
+                Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.RequestedSlugContext.Value = prevSlug;
             }
         });
 

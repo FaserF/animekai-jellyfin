@@ -39,10 +39,14 @@ internal static class AnimeSeasonMapper
             return ("Rascal does not dream of bunny girl senpai", 2, 0, false);
         }
 
-        // 1. Dynamic Special / OVA / OAD detection via AniList format or title suffix
+        // 1. Dynamic Special / OVA / OAD / short parent-prefixed bonus ONA detection
+        var isShortParentBonus = !string.IsNullOrWhiteSpace(enriched?.ParentSeriesTitle) &&
+                                 enriched.RuntimeMinutes is > 0 and <= 12 &&
+                                 NormalizeTitleKey(rawTitle).StartsWith(NormalizeTitleKey(enriched.ParentSeriesTitle), StringComparison.Ordinal);
         var isSpecialFormat = string.Equals(enriched?.Format, "OVA", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(enriched?.Format, "SPECIAL", StringComparison.OrdinalIgnoreCase) ||
-                              SpecialSuffixRegex.IsMatch(rawTitle);
+                              SpecialSuffixRegex.IsMatch(rawTitle) ||
+                              isShortParentBonus;
 
         if (isSpecialFormat && !string.Equals(enriched?.Format, "MOVIE", StringComparison.OrdinalIgnoreCase))
         {

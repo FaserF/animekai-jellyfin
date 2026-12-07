@@ -25,6 +25,7 @@ namespace Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 /// </summary>
 public class ConsumetStreamProvider : IAnimeStreamProvider
 {
+    internal static readonly AsyncLocal<string?> RequestedSlugContext = new();
     private readonly HttpClient _httpClient;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<ConsumetStreamProvider> _logger;
@@ -70,11 +71,15 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         }
 
         var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "gogoanime" : config.ConsumetProvider.ToLowerInvariant();
-        var trendingSlugs = config.EnableConsumetTrending
+        var singleSlug = RequestedSlugContext.Value;
+        var isTargetedRequest = !string.IsNullOrWhiteSpace(singleSlug);
+        var trendingSlugs = (!isTargetedRequest && config.EnableConsumetTrending)
             ? await ConsumetTrendingHelper.FetchTrendingSlugsAsync(_httpClient, baseUrl, provider, config.ConsumetTrendingFeed, config.ConsumetTrendingLimit, _logger, cancellationToken).ConfigureAwait(false)
             : new List<string>();
         var trendingSet = new HashSet<string>(trendingSlugs, StringComparer.OrdinalIgnoreCase);
-        var shows = subscribedShows.Concat(trendingSlugs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var shows = isTargetedRequest
+            ? new[] { singleSlug! }
+            : subscribedShows.Concat(trendingSlugs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (shows.Length == 0)
         {
             return new ProviderSyncResult(ProviderId, DisplayName, true, 0, "Consumet enabled, but no subscribed or trending shows configured.");
