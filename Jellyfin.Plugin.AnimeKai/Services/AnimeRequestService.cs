@@ -2,6 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.AnimeKai.Configuration;
@@ -31,6 +34,7 @@ public class AnimeRequestService
     private readonly IAnimeSyncService _syncService;
     private readonly SeerrBridgeService _seerrBridge;
     private readonly ILogger<AnimeRequestService> _logger;
+    private readonly IHttpClientFactory? _httpClientFactory;
     private readonly ConcurrentDictionary<string, AnimeRequestRecord> _requests = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -39,11 +43,13 @@ public class AnimeRequestService
     public AnimeRequestService(
         IAnimeSyncService syncService,
         SeerrBridgeService seerrBridge,
-        ILogger<AnimeRequestService> logger)
+        ILogger<AnimeRequestService> logger,
+        IHttpClientFactory? httpClientFactory = null)
     {
         _syncService = syncService;
         _seerrBridge = seerrBridge;
         _logger = logger;
+        _httpClientFactory = httpClientFactory;
     }
 
     /// <summary>
@@ -66,8 +72,27 @@ public class AnimeRequestService
         var effectiveSlug = string.IsNullOrWhiteSpace(slug) ? SeerrBridgeService.ToSlug(title) : slug.Trim();
         var reqId = Guid.NewGuid().ToString("N")[..12];
 
+        var resolvedSlugs = new List<string> { effectiveSlug };
+
         // Check if it matches a built-in fan-edit provider first
         string? matchedProvider = null;
+        var isBuiltIn = title.Contains("One Piece", StringComparison.OrdinalIgnoreCase)
+            || title.Contains("One Pace", StringComparison.OrdinalIgnoreCase)
+            || title.Contains("Naruto", StringComparison.OrdinalIgnoreCase)
+            || title.Contains("Bleach", StringComparison.OrdinalIgnoreCase)
+            || title.Contains("Re:Zero", StringComparison.OrdinalIgnoreCase)
+            || title.Contains("Re: Zero", StringComparison.OrdinalIgnoreCase);
+
+        if (!isBuiltIn)
+        {
+            var franchiseSlugs = await ResolveConsumetFranchiseSlugsAsync(title, config, cancellationToken).ConfigureAwait(false);
+            if (franchiseSlugs.Count > 0)
+            {
+                resolvedSlugs = franchiseSlugs;
+                effectiveSlug = franchiseSlugs[0];
+            }
+        }
+
         await ConfigGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -98,11 +123,15 @@ public class AnimeRequestService
                 var existing = (config.ConsumetSubscribedShows ?? string.Empty)
                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .ToList();
-                if (!existing.Contains(effectiveSlug, StringComparer.OrdinalIgnoreCase))
+                foreach (var s in resolvedSlugs)
                 {
-                    existing.Add(effectiveSlug);
-                    config.ConsumetSubscribedShows = string.Join(",", existing);
+                    if (!existing.Contains(s, StringComparer.OrdinalIgnoreCase))
+                    {
+                        existing.Add(s);
+                    }
                 }
+
+                config.ConsumetSubscribedShows = string.Join(",", existing);
             }
 
             Plugin.Instance?.SaveConfiguration();
@@ -133,14 +162,18 @@ public class AnimeRequestService
             {
                 if (string.Equals(matchedProvider, "consumet", StringComparison.OrdinalIgnoreCase))
                 {
-                    Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.RequestedSlugContext.Value = effectiveSlug;
+                    Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.RequestedSlugContext.Value = string.Join(",", resolvedSlugs);
                 }
 
                 var syncResult = await _syncService.SyncAllAsync(matchedProvider, CancellationToken.None).ConfigureAwait(false);
-                var status = syncResult.Success && syncResult.TotalEpisodesSynced > 0 ? "Available" : "Pending";
-                var msg = syncResult.TotalEpisodesSynced > 0
-                    ? $"Synced {syncResult.TotalEpisodesSynced} episodes via {matchedProvider}."
-                    : $"Queued {effectiveSlug} on {matchedProvider} ({syncResult.Message}).";
+                var totalEpisodes = syncResult.TotalEpisodesSynced;
+                var anySuccess = syncResult.Success;
+                var lastMsg = syncResult.Message;
+
+                var status = anySuccess && totalEpisodes > 0 ? "Available" : "Pending";
+                var msg = totalEpisodes > 0
+                    ? $"Synced {totalEpisodes} episodes across {resolvedSlugs.Count} franchise entries via {matchedProvider}."
+                    : $"Queued {string.Join(", ", resolvedSlugs)} on {matchedProvider} ({lastMsg}).";
 
                 if (status == "Available")
                 {
@@ -151,7 +184,7 @@ public class AnimeRequestService
                 {
                     Status = status,
                     Message = msg,
-                    EpisodesSynced = syncResult.TotalEpisodesSynced
+                    EpisodesSynced = totalEpisodes
                 };
                 _logger.LogInformation("Anime request {Id} ({Title}) -> {Status}: {Msg}", reqId, title, status, msg);
             }
@@ -172,5 +205,87 @@ public class AnimeRequestService
 
         await Task.CompletedTask.ConfigureAwait(false);
         return initialRecord;
+    }
+
+    private async Task<List<string>> ResolveConsumetFranchiseSlugsAsync(
+        string title,
+        PluginConfiguration config,
+        CancellationToken cancellationToken)
+    {
+        var slugs = new List<string>();
+        if (_httpClientFactory == null || string.IsNullOrWhiteSpace(config.ConsumetApiUrl) ||
+            config.ConsumetApiUrl.Contains("api.consumet.org", StringComparison.OrdinalIgnoreCase))
+        {
+            return slugs;
+        }
+
+        var colonIdx = title.IndexOf(':');
+        var baseQuery = (colonIdx > 2 ? title[..colonIdx] : title).Trim();
+        var normBase = Regex.Replace(baseQuery.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
+        if (normBase.Length < 3)
+        {
+            return slugs;
+        }
+
+        try
+        {
+            var baseUrl = config.ConsumetApiUrl.TrimEnd('/') + "/";
+            var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "hianime" : config.ConsumetProvider.ToLowerInvariant();
+            var url = $"{baseUrl}anime/{Uri.EscapeDataString(provider)}/search/{Uri.EscapeDataString(baseQuery)}";
+            var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(15);
+
+            using var resp = await client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return slugs;
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+            {
+                return slugs;
+            }
+
+            foreach (var item in results.EnumerateArray())
+            {
+                var id = item.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                var resTitle = item.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(resTitle))
+                {
+                    continue;
+                }
+
+                var decodedTitle = System.Net.WebUtility.HtmlDecode(resTitle);
+                var normRes = Regex.Replace(decodedTitle.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
+                if (!normRes.Contains(normBase, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (normRes.Contains("official pv", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!slugs.Contains(id, StringComparer.OrdinalIgnoreCase))
+                {
+                    slugs.Add(id);
+                }
+            }
+
+            _logger.LogInformation("Resolved {Count} Consumet franchise slugs for '{Title}': {Slugs}", slugs.Count, title, string.Join(", ", slugs));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Consumet franchise slug resolution failed for {Title}", title);
+        }
+
+        return slugs;
     }
 }

@@ -71,9 +71,20 @@ public class AiRecommendationService
         var profile = _tasteService.BuildProfile(request.UserId, request.LibraryIds, config);
         var dismissed = _dismissalStore.GetDismissed(request.UserId);
 
-        var excludedSet = new HashSet<string>(
-            profile.AllOwnedTitles.Concat(dismissed.Select(d => d.Title)).Select(NormalizeTitleKey),
-            StringComparer.OrdinalIgnoreCase);
+        var excludedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in profile.AllOwnedTitles.Concat(dismissed.Select(d => d.Title)))
+        {
+            AddExclusionKeys(excludedSet, raw);
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.ConsumetSubscribedShows))
+        {
+            foreach (var slug in config.ConsumetSubscribedShows.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var readable = System.Text.RegularExpressions.Regex.Replace(slug, @"-\d+$", string.Empty).Replace('-', ' ').Trim();
+                AddExclusionKeys(excludedSet, readable);
+            }
+        }
 
         var trendingCandidates = config.RecommendationIncludeTrendingContext || config.RecommendationIncludeTmdbSimilar || !config.EnableAiRecommendations
             ? await FetchDiscoveryCandidatesAsync(profile, mediaType, config, cancellationToken).ConfigureAwait(false)
@@ -94,7 +105,8 @@ public class AiRecommendationService
                     mediaType,
                     minEpisodes,
                     audioPref,
-                    request.MoodPrompt);
+                    request.MoodPrompt,
+                    request.MinYear ?? config.RecommendationMinYear);
 
                 var rawContent = await _chatClient.CompleteAsync(config, systemPrompt, userPrompt, cancellationToken).ConfigureAwait(false);
                 var parsedItems = ParseRecommendations(rawContent)
@@ -270,19 +282,30 @@ public class AiRecommendationService
         string mediaType,
         int minEpisodes,
         string audioPref,
-        string? moodPrompt)
+        string? moodPrompt,
+        int minYear = 0)
     {
-        const string systemPrompt =
-            "You are an expert anime & media curator. Analyze the user's Jellyfin watch history and return ONLY a valid JSON array of objects (no markdown prose outside JSON). " +
+        var systemPrompt =
+            "You are an expert film, TV series, and anime curator. Analyze the user's Jellyfin watch history and return ONLY a valid JSON array of objects (no markdown prose outside JSON). " +
             "Each object must have: title (string), year (int), mediaType (\"series\" or \"movie\"), episodeCount (int or null for movies), audioInfo (string), reason (string, concise 1-2 sentences referencing their taste), genres (string array). " +
-            "NEVER recommend any title from the owned or dismissed exclusion lists. Prioritize strong storytelling from episode 1 and high production value.";
+            "NEVER recommend any title from the owned or dismissed exclusion lists (including spin-offs, fan-edits like 'Kai', or alternate titles of owned franchises). Prioritize strong storytelling from episode 1 and high production value.";
 
         var sb = new StringBuilder();
         sb.AppendLine($"Return exactly {count} recommendations for user '{profile.Username}'.");
         sb.AppendLine($"Media type filter: {mediaType}.");
-        if (mediaType != "anime_movies")
+        if (string.Equals(mediaType, "mix_all", StringComparison.OrdinalIgnoreCase))
         {
-            sb.AppendLine($"Minimum episodes for series: {minEpisodes}+ episodes (no short 12-episode-only shows).");
+            sb.AppendLine("IMPORTANT: Provide a balanced mix of Live-Action TV Series, Live-Action Movies, and Anime (at least 40% non-anime Live-Action if available) matching the user's taste for gripping storytelling and high production value.");
+        }
+
+        if (mediaType != "anime_movies" && mediaType != "movies")
+        {
+            sb.AppendLine($"Minimum episodes for series: {minEpisodes}+ episodes (unless it is a prestige miniseries or high-craft completed series).");
+        }
+
+        if (minYear > 0)
+        {
+            sb.AppendLine($"Minimum release year: {minYear} or newer (do NOT recommend anything released before {minYear}).");
         }
 
         sb.AppendLine($"Audio/Dub preference: {audioPref} (ensure recommended titles actually have this audio track available).");
@@ -550,7 +573,7 @@ public class AiRecommendationService
         int count)
     {
         var result = new List<RecommendationItem>();
-        foreach (var c in candidates)
+        foreach (var c in candidates.OrderByDescending(x => x.Rating ?? 0).ThenByDescending(x => x.VoteCount ?? 0))
         {
             if (result.Count >= count)
             {
@@ -574,6 +597,7 @@ public class AiRecommendationService
             }
 
             var isAnime = (c.GenreIds != null && c.GenreIds.Contains(16)) || string.Equals(c.Source, "jikan", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Source, "consumet", StringComparison.OrdinalIgnoreCase);
+            var mappedGenres = MapTmdbGenreIds(c.GenreIds);
             var item = new RecommendationItem
             {
                 Title = c.Title,
@@ -587,6 +611,7 @@ public class AiRecommendationService
                 Rating = c.Rating,
                 VoteCount = c.VoteCount,
                 OriginalLanguage = c.OriginalLanguage,
+                Genres = mappedGenres,
                 IsAnime = isAnime,
                 MetadataSource = c.Source,
                 TmdbId = string.Equals(c.Source, "seerr", StringComparison.OrdinalIgnoreCase) && int.TryParse(c.Id, out var id) ? id : null,
@@ -605,6 +630,36 @@ public class AiRecommendationService
     /// <summary>
     /// Normalizes a title for fuzzy owned/dismissed matching (strips trailing year and punctuation).
     /// </summary>
+    private static List<string> MapTmdbGenreIds(IReadOnlyList<int>? genreIds)
+    {
+        if (genreIds == null || genreIds.Count == 0)
+        {
+            return new List<string>();
+        }
+
+        var list = new List<string>();
+        foreach (var id in genreIds)
+        {
+            var name = id switch
+            {
+                16 => "Animation",
+                10751 => "Family",
+                10762 => "Kids",
+                10763 => "News",
+                10764 => "Reality",
+                10766 => "Soap",
+                10767 => "Talk",
+                _ => null
+            };
+            if (name != null)
+            {
+                list.Add(name);
+            }
+        }
+
+        return list;
+    }
+
     public static string NormalizeTitleKey(string title)
     {
         if (string.IsNullOrWhiteSpace(title))
@@ -617,10 +672,53 @@ public class AiRecommendationService
         return alnum.Trim();
     }
 
+    private static void AddExclusionKeys(HashSet<string> excludedSet, string? rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle))
+        {
+            return;
+        }
+
+        var fullKey = NormalizeTitleKey(rawTitle);
+        if (!string.IsNullOrEmpty(fullKey))
+        {
+            excludedSet.Add(fullKey);
+        }
+
+        var stripped = StripFranchiseSuffix(rawTitle);
+        var baseKey = NormalizeTitleKey(stripped);
+        if (!string.IsNullOrEmpty(baseKey) && baseKey.Length >= 4)
+        {
+            excludedSet.Add(baseKey);
+        }
+    }
+
+    private static string StripFranchiseSuffix(string title)
+    {
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(title, @"\s*\(\d{4}\)\s*$", string.Empty).Trim();
+        var colonIdx = cleaned.IndexOf(':');
+        if (colonIdx > 2)
+        {
+            cleaned = cleaned[..colonIdx].Trim();
+        }
+
+        return System.Text.RegularExpressions.Regex.Replace(
+            cleaned,
+            @"\s+(Kai|One Pace|Season\s*\d+|Part\s*\d+|Movie\s*\d*)$",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+    }
+
     private static bool IsExcluded(string title, HashSet<string> excludedNormalized)
     {
         var key = NormalizeTitleKey(title);
-        return string.IsNullOrEmpty(key) || excludedNormalized.Contains(key);
+        if (string.IsNullOrEmpty(key) || excludedNormalized.Contains(key))
+        {
+            return true;
+        }
+
+        var baseKey = NormalizeTitleKey(StripFranchiseSuffix(title));
+        return !string.IsNullOrEmpty(baseKey) && excludedNormalized.Contains(baseKey);
     }
 
     private async Task EnrichItemAsync(RecommendationItem item, PluginConfiguration config, CancellationToken cancellationToken)
@@ -640,6 +738,17 @@ public class AiRecommendationService
             item.Rating = best.Rating;
             item.VoteCount = best.VoteCount;
             item.OriginalLanguage = best.OriginalLanguage;
+            if (best.GenreIds != null && best.GenreIds.Count > 0)
+            {
+                foreach (var g in MapTmdbGenreIds(best.GenreIds))
+                {
+                    if (!item.Genres.Contains(g, StringComparer.OrdinalIgnoreCase))
+                    {
+                        item.Genres.Add(g);
+                    }
+                }
+            }
+
             item.IsAnime = (best.GenreIds != null && best.GenreIds.Contains(16)) ||
                            string.Equals(best.Source, "jikan", StringComparison.OrdinalIgnoreCase) ||
                            item.Genres.Any(g => g.Contains("anime", StringComparison.OrdinalIgnoreCase));

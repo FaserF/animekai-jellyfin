@@ -72,13 +72,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
         var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "gogoanime" : config.ConsumetProvider.ToLowerInvariant();
         var singleSlug = RequestedSlugContext.Value;
-        var isTargetedRequest = !string.IsNullOrWhiteSpace(singleSlug);
+        var requestedSlugs = string.IsNullOrWhiteSpace(singleSlug)
+            ? Array.Empty<string>()
+            : singleSlug.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var isTargetedRequest = requestedSlugs.Length > 0;
         var trendingSlugs = (!isTargetedRequest && config.EnableConsumetTrending)
             ? await ConsumetTrendingHelper.FetchTrendingSlugsAsync(_httpClient, baseUrl, provider, config.ConsumetTrendingFeed, config.ConsumetTrendingLimit, _logger, cancellationToken).ConfigureAwait(false)
             : new List<string>();
         var trendingSet = new HashSet<string>(trendingSlugs, StringComparer.OrdinalIgnoreCase);
         var shows = isTargetedRequest
-            ? new[] { singleSlug! }
+            ? requestedSlugs.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
             : subscribedShows.Concat(trendingSlugs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (shows.Length == 0)
         {
@@ -96,7 +99,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         var isLocalProxy = baseUrl.Contains("consumet-proxy", StringComparison.OrdinalIgnoreCase) ||
                            baseUrl.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
                            baseUrl.Contains("localhost", StringComparison.OrdinalIgnoreCase);
-        using var gate = new SemaphoreSlim(isLocalProxy ? 4 : 2, isLocalProxy ? 4 : 2);
+        using var gate = new SemaphoreSlim(isLocalProxy ? 6 : 2, isLocalProxy ? 6 : 2);
         var completed = 0;
 
         var tasks = shows.Select(async (showSlug, i) =>
@@ -284,7 +287,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         Path.Combine(probeMovieDir, "movie.nfo"),
                         Path.Combine(probeTvDir, "tvshow.nfo"));
                     var needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir, seasonNumber, expectMovieHint);
-                    EnrichedSeriesMeta? enriched = (needsEnrich || seasonNumber > 1 || episodeOffset > 0)
+                    EnrichedSeriesMeta? enriched = needsEnrich
                         ? await ConsumetMetadataEnricher.FetchAsync(
                             _httpClient,
                             rawShowTitle,
