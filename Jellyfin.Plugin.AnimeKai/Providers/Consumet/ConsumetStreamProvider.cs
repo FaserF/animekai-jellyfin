@@ -332,6 +332,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var isMovie = canBeMovie && (
                         string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
                         enriched?.IsMovie == true ||
+                        Directory.Exists(probeMovieDir) ||
+                        File.Exists(Path.Combine(probeMovieDir, "movie.nfo")) ||
                         AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
                     if (isMovie)
                     {
