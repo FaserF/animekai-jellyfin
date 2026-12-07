@@ -33,6 +33,7 @@ services:
 ```
 
 Then configure **Jellyfin Dashboard → Plugins → Anime Kai & Fan-Edits**:
+
 1. Enable **Consumet HLS Gateway** (`EnableConsumet = true`).
 2. Set **Consumet API URL** to `http://consumet-proxy:3000` (Docker internal) or `http://127.0.0.1:3005` (host network).
 3. Set `ConsumetProxyApiKey` to match `PROXY_API_KEY` and `StreamSigningSecret` to match `STREAM_SIGNING_SECRET`.

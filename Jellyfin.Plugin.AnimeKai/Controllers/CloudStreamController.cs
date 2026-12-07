@@ -6,6 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.AnimeKai.Providers.CloudStream;
 using Jellyfin.Plugin.AnimeKai.Services;
+using Jellyfin.Plugin.AnimeKai.Virtual;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -22,16 +25,19 @@ public class CloudStreamController : ControllerBase
 {
     private readonly CloudStreamGatewayClient _gateway;
     private readonly TrackerSyncService _tracker;
+    private readonly AnimeVirtualStore? _virtualStore;
     private readonly ILogger<CloudStreamController> _logger;
 
     public CloudStreamController(
         CloudStreamGatewayClient gateway,
         TrackerSyncService tracker,
-        ILogger<CloudStreamController> logger)
+        ILogger<CloudStreamController> logger,
+        AnimeVirtualStore? virtualStore = null)
     {
         _gateway = gateway;
         _tracker = tracker;
         _logger = logger;
+        _virtualStore = virtualStore;
     }
 
     [HttpGet("Search")]
@@ -102,6 +108,29 @@ public class CloudStreamController : ControllerBase
         await _tracker.ScrobbleEpisodeAsync(cfg, title, episode, ct).ConfigureAwait(false);
         return Ok(new { status = "scrobbled", title, episode });
     }
+
+    [HttpGet("Sections/{sectionId}")]
+    public async Task<IActionResult> GetHomeSectionItems([FromRoute] string sectionId, CancellationToken ct = default)
+    {
+        if (_virtualStore == null)
+        {
+            return Ok(new QueryResult<BaseItemDto>(Array.Empty<BaseItemDto>()));
+        }
+
+        var (type, category) = sectionId switch
+        {
+            "anime-airing" => ("anime", "airing"),
+            "anime-popular" => ("anime", "popular"),
+            "movies-trending" => ("movie", "trending"),
+            _ => ("anime", "trending")
+        };
+
+        var feed = await _gateway.GetFeedsAsync(type, category, 1, ct).ConfigureAwait(false);
+        var dtos = feed.Take(20).Select(item => AnimeVirtualStore.ToBaseItemDto(_storeRegister(item))).ToArray();
+        return Ok(new QueryResult<BaseItemDto>(dtos));
+    }
+
+    private AnimeVirtualEntry _storeRegister(CloudStreamMediaItem item) => _virtualStore!.RegisterMediaItem(item);
 }
 
 public class OnDemandDownloadRequest

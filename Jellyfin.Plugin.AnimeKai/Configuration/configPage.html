@@ -480,12 +480,219 @@
                         </div>
                     </div>
 
+                    <!-- AI Recommendations (OmniRoute) -->
+                    <div class="verticalSection" style="margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 16px;">
+                        <h2>AI &amp; Trending Recommendations (OmniRoute + Seerr)</h2>
+                        <div class="fieldDescription" style="margin-bottom: 12px;">
+                            Generates personalized anime &amp; media recommendations from any Jellyfin user's watch history, optionally powered by OmniRoute AI and current Trending/Top-Airing feeds, with 1-click or automatic Seerr/internal provisioning.
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableAiRecommendations" type="checkbox" is="emby-checkbox" />
+                                <span>Enable AI Recommendations (OmniRoute)</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Optional. When disabled (or if OmniRoute is unreachable), recommendations automatically fall back to Trending/Top-Airing discovery (Seerr/Jikan/Consumet) filtered by your library.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkRecIncludeTrendingContext" type="checkbox" is="emby-checkbox" />
+                                <span>Influence Recommendations with Current Trending / Top-Airing Feeds</span>
+                            </label>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtOmniRouteBaseUrl">OmniRoute Base URL</label>
+                            <input id="txtOmniRouteBaseUrl" type="url" is="emby-input" placeholder="http://omniroute:20128/v1" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtOmniRouteApiKey">OmniRoute API Key</label>
+                            <input id="txtOmniRouteApiKey" type="password" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtOmniRouteModel">OmniRoute Model</label>
+                            <input id="txtOmniRouteModel" type="text" is="emby-input" placeholder="gemini-assistant-cascade" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecDefaultCount">Default Recommendation Count (1-20)</label>
+                            <input id="txtRecDefaultCount" type="number" is="emby-input" min="1" max="20" value="8" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecDefaultMinEpisodes">Default Minimum Episodes (Series)</label>
+                            <input id="txtRecDefaultMinEpisodes" type="number" is="emby-input" min="1" max="500" value="24" />
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectRecDefaultLanguage">Default Audio / Dub Preference</label>
+                            <select is="emby-select" id="selectRecDefaultLanguage" class="emby-select-withcolor emby-select">
+                                <option value="en_dub">EN Dub</option>
+                                <option value="de_dub">DE Dub</option>
+                                <option value="sub">Japanese (Sub)</option>
+                                <option value="any">Any</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecExcludedLibraries">Excluded Libraries (comma-separated substrings)</label>
+                            <input id="txtRecExcludedLibraries" type="text" is="emby-input" placeholder="Emby,YouTube,TV-Mediathek,Live TV,Bücher,Sammlungen" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecIncludedLibraries">Included Libraries Allowlist (optional, overrides exclusions)</label>
+                            <input id="txtRecIncludedLibraries" type="text" is="emby-input" placeholder="Serien,Filme" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecDedupLibraries">Deduplication Libraries (Emby / AnimeKai watch-history exclusions)</label>
+                            <input id="txtRecDedupLibraries" type="text" is="emby-input" placeholder="Emby,AnimeKai,Serien,Filme" />
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectRecDefaultMediaType">Default Media Scope (SuggestArr Parity)</label>
+                            <select is="emby-select" id="selectRecDefaultMediaType" class="emby-select-withcolor emby-select">
+                                <option value="mix_all">Mix All (Movies, Series &amp; Anime)</option>
+                                <option value="movies">Movies Only</option>
+                                <option value="series">TV Series Only</option>
+                                <option value="anime_mix">Anime Mix (Series &amp; Movies)</option>
+                                <option value="anime_series">Anime Series Only</option>
+                                <option value="anime_movies">Anime Movies Only</option>
+                            </select>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkRecIncludeTmdbSimilar" type="checkbox" is="emby-checkbox" />
+                                <span>Include TMDb / Seerr "Similar &amp; Discover" Candidates</span>
+                            </label>
+                        </div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;">
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtRecMinRating">Min Rating (0-10)</label>
+                                <input id="txtRecMinRating" type="number" step="0.1" is="emby-input" min="0" max="10" value="7.0" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtRecMinVoteCount">Min Vote Count</label>
+                                <input id="txtRecMinVoteCount" type="number" is="emby-input" min="0" value="100" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtRecMinYear">Min Year (0=any)</label>
+                                <input id="txtRecMinYear" type="number" is="emby-input" min="0" max="2100" value="0" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtRecMaxYear">Max Year (0=any)</label>
+                                <input id="txtRecMaxYear" type="number" is="emby-input" min="0" max="2100" value="0" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtRecMaxRuntimeMinutes">Max Runtime (min, 0=any)</label>
+                                <input id="txtRecMaxRuntimeMinutes" type="number" is="emby-input" min="0" value="0" />
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecExcludedGenres">Excluded Genres (comma-separated)</label>
+                            <input id="txtRecExcludedGenres" type="text" is="emby-input" placeholder="Reality,Talk,News" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecExcludedLanguages">Excluded Original Languages (ISO-639-1, comma-separated)</label>
+                            <input id="txtRecExcludedLanguages" type="text" is="emby-input" placeholder="hi,ta,te" />
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 12px;">
+                            <label class="emby-checkbox-label">
+                                <input id="chkEnableAutoRecommendProvisioning" type="checkbox" is="emby-checkbox" />
+                                <span>Auto-Provision Recommendations on Scheduled Sync</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Automatically requests/provisions top AI or TMDb/Seerr recommendations on schedule.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="chkAutoRecommendDryRun" type="checkbox" is="emby-checkbox" />
+                                <span>Dry-Run Mode (log candidates only, do not submit requests)</span>
+                            </label>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectAutoRecommendDeliveryMode">Auto-Provision Delivery Mode</label>
+                            <select is="emby-select" id="selectAutoRecommendDeliveryMode" class="emby-select-withcolor emby-select">
+                                <option value="auto">Auto (Anime -&gt; Internal .strm, Live-Action -&gt; Seerr)</option>
+                                <option value="seerr">Seerr (Jellyseerr Request)</option>
+                                <option value="internal">Internal (AnimeKai .strm / Providers)</option>
+                                <option value="both">Both (Seerr + Internal)</option>
+                            </select>
+                        </div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAutoRecommendCount">Auto-Provision Count (1-20)</label>
+                                <input id="txtAutoRecommendCount" type="number" is="emby-input" min="1" max="20" value="5" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAutoRecommendIntervalHours">Schedule Interval (Hours, 1-168)</label>
+                                <input id="txtAutoRecommendIntervalHours" type="number" is="emby-input" min="1" max="168" value="24" />
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtAutoRecommendTargetUserIds">Auto-Provision Target User IDs (comma-separated GUIDs, "*" = all, blank = primary)</label>
+                            <input id="txtAutoRecommendTargetUserIds" type="text" is="emby-input" placeholder="* or comma-separated user GUIDs" />
+                        </div>
+                        <div class="inputContainer" style="display:none;">
+                            <input id="txtAutoRecommendTargetUserId" type="text" is="emby-input" />
+                        </div>
+                    </div>
+
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
                         </button>
                     </div>
                 </form>
+
+                <!-- Interactive On-Demand AI Recommendations Panel -->
+                <div class="verticalSection" style="margin-top: 32px; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 20px;">
+                    <h2>On-Demand AI Recommendations</h2>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="selectRecUser">Jellyfin User</label>
+                        <select is="emby-select" id="selectRecUser" class="emby-select-withcolor emby-select"></select>
+                    </div>
+                    <div id="recLibrariesContainer" style="margin: 10px 0 14px 0; display: flex; flex-wrap: wrap; gap: 12px;"></div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;">
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecCount">Count (1-20)</label>
+                            <input id="txtRecCount" type="number" is="emby-input" min="1" max="20" value="8" />
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectRecMediaType">Media Type</label>
+                            <select is="emby-select" id="selectRecMediaType" class="emby-select-withcolor emby-select">
+                                <option value="mix_all">Mix All (Movies, Series &amp; Anime)</option>
+                                <option value="movies">Movies Only</option>
+                                <option value="series">TV Series Only</option>
+                                <option value="anime_mix">Anime Mix (Series &amp; Movies)</option>
+                                <option value="anime_series">Anime Series</option>
+                                <option value="anime_movies">Anime Movies</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtRecMinEpisodes">Min Episodes</label>
+                            <input id="txtRecMinEpisodes" type="number" is="emby-input" min="1" max="500" value="24" />
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectRecAudio">Audio / Dub</label>
+                            <select is="emby-select" id="selectRecAudio" class="emby-select-withcolor emby-select">
+                                <option value="en_dub">EN Dub</option>
+                                <option value="de_dub">DE Dub</option>
+                                <option value="sub">Sub</option>
+                                <option value="any">Any</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtRecMoodPrompt">Optional Mood / Genre / Theme Request</label>
+                        <input id="txtRecMoodPrompt" type="text" is="emby-input" placeholder="e.g. Epic Fantasy with strong story from Episode 1, no generic isekai" />
+                    </div>
+                    <div style="margin: 12px 0;">
+                        <button is="emby-button" type="button" id="btnGenerateRecommendations" class="raised button-submit">
+                            <span>Generate Recommendations</span>
+                        </button>
+                        <span id="recStatusText" style="margin-left: 12px; font-size: 0.9em; opacity: 0.85;"></span>
+                    </div>
+                    <div id="recResultsGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 16px;"></div>
+                    <details style="margin-top: 18px;">
+                        <summary style="cursor: pointer; font-weight: 600;">Dismissed / Already Seen Titles (<span id="recDismissedCount">0</span>)</summary>
+                        <div id="recDismissedList" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px;"></div>
+                    </details>
+                </div>
             </div>
         </div>
         <script type="text/javascript">
@@ -608,6 +815,39 @@
                     page.querySelector("#txtSimklClientId").value = config.SimklClientId || "";
                     page.querySelector("#chkEnableOnDemandDownload").checked = config.EnableOnDemandDownload === true;
                     page.querySelector("#txtOnDemandDownloadPath").value = config.OnDemandDownloadPath || "";
+
+                    // AI Recommendations (OmniRoute)
+                    page.querySelector("#chkEnableAiRecommendations").checked = config.EnableAiRecommendations !== false;
+                    page.querySelector("#chkRecIncludeTrendingContext").checked = config.RecommendationIncludeTrendingContext !== false;
+                    page.querySelector("#txtOmniRouteBaseUrl").value = config.OmniRouteBaseUrl || "http://omniroute:20128/v1";
+                    page.querySelector("#txtOmniRouteApiKey").value = config.OmniRouteApiKey || "";
+                    page.querySelector("#txtOmniRouteModel").value = config.OmniRouteModel || "gemini-assistant-cascade";
+                    page.querySelector("#txtRecDefaultCount").value = config.RecommendationDefaultCount || 8;
+                    page.querySelector("#txtRecDefaultMinEpisodes").value = config.RecommendationDefaultMinEpisodes || 24;
+                    page.querySelector("#selectRecDefaultLanguage").value = config.RecommendationDefaultLanguage || "en_dub";
+                    page.querySelector("#txtRecExcludedLibraries").value = config.RecommendationExcludedLibraries || "Emby,YouTube,TV-Mediathek,Live TV,Bücher,Sammlungen";
+                    page.querySelector("#txtRecIncludedLibraries").value = config.RecommendationIncludedLibraries || "";
+                    page.querySelector("#txtRecDedupLibraries").value = config.RecommendationDedupLibraries || "Emby,AnimeKai,Serien,Filme";
+                    page.querySelector("#selectRecDefaultMediaType").value = config.RecommendationDefaultMediaType || "mix_all";
+                    page.querySelector("#chkRecIncludeTmdbSimilar").checked = config.RecommendationIncludeTmdbSimilar !== false;
+                    page.querySelector("#txtRecMinRating").value = config.RecommendationMinRating !== undefined ? config.RecommendationMinRating : 7.0;
+                    page.querySelector("#txtRecMinVoteCount").value = config.RecommendationMinVoteCount !== undefined ? config.RecommendationMinVoteCount : 100;
+                    page.querySelector("#txtRecMinYear").value = config.RecommendationMinYear || 0;
+                    page.querySelector("#txtRecMaxYear").value = config.RecommendationMaxYear || 0;
+                    page.querySelector("#txtRecMaxRuntimeMinutes").value = config.RecommendationMaxRuntimeMinutes || 0;
+                    page.querySelector("#txtRecExcludedGenres").value = config.RecommendationExcludedGenres || "";
+                    page.querySelector("#txtRecExcludedLanguages").value = config.RecommendationExcludedLanguages || "";
+                    page.querySelector("#chkEnableAutoRecommendProvisioning").checked = config.EnableAutoRecommendProvisioning === true;
+                    page.querySelector("#chkAutoRecommendDryRun").checked = config.AutoRecommendDryRun === true;
+                    page.querySelector("#selectAutoRecommendDeliveryMode").value = config.AutoRecommendDeliveryMode || "auto";
+                    page.querySelector("#txtAutoRecommendCount").value = config.AutoRecommendCount || 5;
+                    page.querySelector("#txtAutoRecommendIntervalHours").value = config.AutoRecommendIntervalHours || 24;
+                    page.querySelector("#txtAutoRecommendTargetUserIds").value = config.AutoRecommendTargetUserIds || config.AutoRecommendTargetUserId || "";
+                    page.querySelector("#txtAutoRecommendTargetUserId").value = config.AutoRecommendTargetUserId || "";
+                    page.querySelector("#txtRecCount").value = config.RecommendationDefaultCount || 8;
+                    page.querySelector("#txtRecMinEpisodes").value = config.RecommendationDefaultMinEpisodes || 24;
+                    page.querySelector("#selectRecAudio").value = config.RecommendationDefaultLanguage || "en_dub";
+                    page.querySelector("#selectRecMediaType").value = config.RecommendationDefaultMediaType || "mix_all";
 
                     toggleSection("chkEnableRezero", "sectionRezeroSettings");
                     toggleSection("chkEnableOnePace", "sectionOnePaceSettings");
@@ -784,6 +1024,37 @@
                         config.EnableOnDemandDownload = page.querySelector("#chkEnableOnDemandDownload").checked;
                         config.OnDemandDownloadPath = page.querySelector("#txtOnDemandDownloadPath").value.trim();
 
+                        // AI Recommendations (OmniRoute)
+                        config.EnableAiRecommendations = page.querySelector("#chkEnableAiRecommendations").checked;
+                        config.RecommendationIncludeTrendingContext = page.querySelector("#chkRecIncludeTrendingContext").checked;
+                        config.OmniRouteBaseUrl = page.querySelector("#txtOmniRouteBaseUrl").value.trim() || "http://omniroute:20128/v1";
+                        config.OmniRouteApiKey = page.querySelector("#txtOmniRouteApiKey").value.trim();
+                        config.OmniRouteModel = page.querySelector("#txtOmniRouteModel").value.trim() || "gemini-assistant-cascade";
+                        config.RecommendationDefaultCount = parseInt(page.querySelector("#txtRecDefaultCount").value, 10) || 8;
+                        config.RecommendationDefaultMinEpisodes = parseInt(page.querySelector("#txtRecDefaultMinEpisodes").value, 10) || 24;
+                        config.RecommendationDefaultLanguage = page.querySelector("#selectRecDefaultLanguage").value || "en_dub";
+                        config.RecommendationExcludedLibraries = page.querySelector("#txtRecExcludedLibraries").value.trim();
+                        config.RecommendationIncludedLibraries = page.querySelector("#txtRecIncludedLibraries").value.trim();
+                        config.RecommendationDedupLibraries = page.querySelector("#txtRecDedupLibraries").value.trim();
+                        config.RecommendationDefaultMediaType = page.querySelector("#selectRecDefaultMediaType").value || "mix_all";
+                        config.RecommendationIncludeTmdbSimilar = page.querySelector("#chkRecIncludeTmdbSimilar").checked;
+                        var minRat = parseFloat(page.querySelector("#txtRecMinRating").value);
+                        config.RecommendationMinRating = isNaN(minRat) ? 7.0 : minRat;
+                        var minVotes = parseInt(page.querySelector("#txtRecMinVoteCount").value, 10);
+                        config.RecommendationMinVoteCount = isNaN(minVotes) ? 100 : minVotes;
+                        config.RecommendationMinYear = parseInt(page.querySelector("#txtRecMinYear").value, 10) || 0;
+                        config.RecommendationMaxYear = parseInt(page.querySelector("#txtRecMaxYear").value, 10) || 0;
+                        config.RecommendationMaxRuntimeMinutes = parseInt(page.querySelector("#txtRecMaxRuntimeMinutes").value, 10) || 0;
+                        config.RecommendationExcludedGenres = page.querySelector("#txtRecExcludedGenres").value.trim();
+                        config.RecommendationExcludedLanguages = page.querySelector("#txtRecExcludedLanguages").value.trim();
+                        config.EnableAutoRecommendProvisioning = page.querySelector("#chkEnableAutoRecommendProvisioning").checked;
+                        config.AutoRecommendDryRun = page.querySelector("#chkAutoRecommendDryRun").checked;
+                        config.AutoRecommendDeliveryMode = page.querySelector("#selectAutoRecommendDeliveryMode").value || "auto";
+                        config.AutoRecommendCount = parseInt(page.querySelector("#txtAutoRecommendCount").value, 10) || 5;
+                        config.AutoRecommendIntervalHours = parseInt(page.querySelector("#txtAutoRecommendIntervalHours").value, 10) || 24;
+                        config.AutoRecommendTargetUserIds = page.querySelector("#txtAutoRecommendTargetUserIds").value.trim();
+                        config.AutoRecommendTargetUserId = config.AutoRecommendTargetUserIds;
+
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
                         });
@@ -879,6 +1150,158 @@
                     }).catch(function (err) {
                         Dashboard.hideLoadingMsg();
                         Dashboard.alert({ message: "Migration failed: " + ((err && err.message) || JSON.stringify(err)) });
+                    });
+                });
+
+                // On-Demand AI Recommendations UI
+                var recUsersCache = [];
+                function renderRecLibraries(userId) {
+                    var container = page.querySelector("#recLibrariesContainer");
+                    var user = recUsersCache.find(function (u) { return (u.Id || u.id) === userId; });
+                    var libs = user ? (user.Libraries || user.libraries || []) : [];
+                    container.innerHTML = libs.map(function (lib) {
+                        var id = lib.Id || lib.id;
+                        var name = lib.Name || lib.name;
+                        var checked = (lib.SelectedByDefault || lib.selectedByDefault) ? "checked" : "";
+                        return "<label style='display:inline-flex;align-items:center;gap:6px;cursor:pointer;'><input type='checkbox' class='chkRecLib' value='" + id + "' " + checked + " /> " + name + "</label>";
+                    }).join("");
+                }
+
+                function loadRecDismissals(userId) {
+                    if (!userId) return;
+                    ApiClient.getJSON(ApiClient.getUrl("AnimeKai/Recommendations/Dismissals", { userId: userId })).then(function (items) {
+                        items = items || [];
+                        page.querySelector("#recDismissedCount").innerText = items.length;
+                        var listEl = page.querySelector("#recDismissedList");
+                        listEl.innerHTML = items.map(function (d) {
+                            var title = d.Title || d.title || "";
+                            var reason = d.Reason || d.reason || "already_seen";
+                            return "<span style='background:rgba(255,255,255,0.08);padding:4px 8px;border-radius:4px;font-size:0.85em;'>" + title + " (" + reason + ") <a href='#' class='btnUndoDismiss' data-title='" + title.replace(/'/g, "&#39;") + "' style='color:#ff6b6b;margin-left:6px;'>&times;</a></span>";
+                        }).join("");
+                        Array.prototype.slice.call(listEl.querySelectorAll(".btnUndoDismiss")).forEach(function (btn) {
+                            btn.addEventListener("click", function (ev) {
+                                ev.preventDefault();
+                                var title = btn.getAttribute("data-title");
+                                ApiClient.ajax({ type: "DELETE", url: ApiClient.getUrl("AnimeKai/Recommendations/Dismiss", { userId: userId, title: title }) }).then(function () {
+                                    loadRecDismissals(userId);
+                                });
+                            });
+                        });
+                    }).catch(function () {});
+                }
+
+                ApiClient.getJSON(ApiClient.getUrl("AnimeKai/Recommendations/Users")).then(function (users) {
+                    recUsersCache = users || [];
+                    var sel = page.querySelector("#selectRecUser");
+                    sel.innerHTML = recUsersCache.map(function (u) {
+                        return "<option value='" + (u.Id || u.id) + "'>" + (u.Name || u.name) + "</option>";
+                    }).join("");
+                    if (recUsersCache.length > 0) {
+                        var firstId = recUsersCache[0].Id || recUsersCache[0].id;
+                        renderRecLibraries(firstId);
+                        loadRecDismissals(firstId);
+                    }
+                }).catch(function () {});
+
+                page.querySelector("#selectRecUser").addEventListener("change", function () {
+                    renderRecLibraries(this.value);
+                    loadRecDismissals(this.value);
+                });
+
+                page.querySelector("#btnGenerateRecommendations").addEventListener("click", function () {
+                    var userId = page.querySelector("#selectRecUser").value;
+                    if (!userId) { Dashboard.alert({ message: "Please select a Jellyfin user." }); return; }
+                    var libIds = Array.prototype.slice.call(page.querySelectorAll(".chkRecLib:checked")).map(function (el) { return el.value; });
+                    var payload = {
+                        UserId: userId,
+                        Count: parseInt(page.querySelector("#txtRecCount").value, 10) || 8,
+                        MediaType: page.querySelector("#selectRecMediaType").value || "mix",
+                        MinEpisodes: parseInt(page.querySelector("#txtRecMinEpisodes").value, 10) || 24,
+                        AudioPreference: page.querySelector("#selectRecAudio").value || "en_dub",
+                        MoodPrompt: page.querySelector("#txtRecMoodPrompt").value.trim() || null,
+                        LibraryIds: libIds
+                    };
+                    page.querySelector("#recStatusText").innerText = "Generating via OmniRoute...";
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({
+                        type: "POST",
+                        url: ApiClient.getUrl("AnimeKai/Recommendations/Generate"),
+                        contentType: "application/json",
+                        data: JSON.stringify(payload)
+                    }).then(function (res) {
+                        Dashboard.hideLoadingMsg();
+                        var data = typeof res === "string" ? JSON.parse(res) : res;
+                        var items = data.Items || data.items || [];
+                        page.querySelector("#recStatusText").innerText = items.length + " recommendations (" + (data.ModelUsed || data.modelUsed || "") + ")";
+                        var grid = page.querySelector("#recResultsGrid");
+                        grid.innerHTML = items.map(function (it, idx) {
+                            var title = it.Title || it.title || "";
+                            var year = it.Year || it.year || "";
+                            var eps = it.EpisodeCount || it.episodeCount;
+                            var audio = it.AudioInfo || it.audioInfo || "";
+                            var reason = it.Reason || it.reason || "";
+                            var poster = it.PosterUrl || it.posterUrl || "";
+                            var rating = it.Rating || it.rating;
+                            var tmdbId = it.TmdbId || it.tmdbId || "";
+                            var slug = it.Slug || it.slug || "";
+                            var mediaType = it.MediaType || it.mediaType || "series";
+                            var imgHtml = poster ? "<img src='" + poster + "' style='width:72px;height:108px;object-fit:cover;border-radius:4px;flex-shrink:0;' />" : "";
+                            return "<div class='recCard' data-idx='" + idx + "' style='background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;'>" +
+                                "<div style='display:flex;gap:10px;'>" + imgHtml +
+                                "<div style='flex:1;min-width:0;'><div style='font-weight:700;font-size:1em;'>" + title + (year ? " (" + year + ")" : "") + "</div>" +
+                                "<div style='font-size:0.82em;opacity:0.8;margin-top:2px;'>" + mediaType + (eps ? " &bull; " + eps + " eps" : "") + (rating ? " &bull; &#9733; " + Number(rating).toFixed(1) : "") + "</div>" +
+                                (audio ? "<div style='font-size:0.8em;color:#4fc3f7;margin-top:2px;'>" + audio + "</div>" : "") +
+                                "</div></div>" +
+                                "<div style='font-size:0.86em;line-height:1.4;opacity:0.92;'>" + reason + "</div>" +
+                                "<div style='display:flex;gap:8px;margin-top:auto;'>" +
+                                "<button type='button' class='raised button-submit btnRecRequest' data-title='" + title.replace(/'/g, "&#39;") + "' data-slug='" + slug + "' data-tmdb='" + tmdbId + "' data-type='" + mediaType + "' style='padding:6px 10px;font-size:0.82em;'>Request</button>" +
+                                "<button type='button' class='raised btnRecDismiss' data-title='" + title.replace(/'/g, "&#39;") + "' style='padding:6px 10px;font-size:0.82em;'>Already Seen / Dismiss</button>" +
+                                "</div></div>";
+                        }).join("");
+
+                        Array.prototype.slice.call(grid.querySelectorAll(".btnRecRequest")).forEach(function (btn) {
+                            btn.addEventListener("click", function () {
+                                var tmdbRaw = btn.getAttribute("data-tmdb");
+                                btn.disabled = true;
+                                btn.innerText = "Requesting...";
+                                ApiClient.ajax({
+                                    type: "POST",
+                                    url: ApiClient.getUrl("AnimeKai/Recommendations/Request"),
+                                    contentType: "application/json",
+                                    data: JSON.stringify({
+                                        UserId: userId,
+                                        Title: btn.getAttribute("data-title"),
+                                        Slug: btn.getAttribute("data-slug") || null,
+                                        TmdbId: tmdbRaw ? parseInt(tmdbRaw, 10) : null,
+                                        MediaType: btn.getAttribute("data-type") || "series"
+                                    })
+                                }).then(function () {
+                                    btn.innerText = "Requested";
+                                }).catch(function () {
+                                    btn.disabled = false;
+                                    btn.innerText = "Retry Request";
+                                });
+                            });
+                        });
+
+                        Array.prototype.slice.call(grid.querySelectorAll(".btnRecDismiss")).forEach(function (btn) {
+                            btn.addEventListener("click", function () {
+                                var title = btn.getAttribute("data-title");
+                                ApiClient.ajax({
+                                    type: "POST",
+                                    url: ApiClient.getUrl("AnimeKai/Recommendations/Dismiss"),
+                                    contentType: "application/json",
+                                    data: JSON.stringify({ UserId: userId, Title: title, Reason: "already_seen" })
+                                }).then(function () {
+                                    var card = btn.closest(".recCard");
+                                    if (card) card.remove();
+                                    loadRecDismissals(userId);
+                                });
+                            });
+                        });
+                    }).catch(function (err) {
+                        Dashboard.hideLoadingMsg();
+                        page.querySelector("#recStatusText").innerText = "Failed: " + ((err && err.message) || "Check OmniRoute config");
                     });
                 });
             });

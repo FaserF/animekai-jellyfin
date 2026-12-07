@@ -68,4 +68,24 @@ public partial class PluginConfiguration
     /// Gets or sets the optional target folder for on-demand offline downloads.
     /// </summary>
     public string OnDemandDownloadPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether dynamic Consumet / Movies / TV catalogs operate in Virtual-First mode (no .strm bloat).
+    /// </summary>
+    public bool EnableVirtualCatalogMode { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether global Jellyfin search queries virtual AnimeKai catalogs.
+    /// </summary>
+    public bool EnableVirtualGlobalSearch { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the timeout in milliseconds for virtual global search queries.
+    /// </summary>
+    public int VirtualSearchTimeoutMs { get; set; } = 1200;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether dynamic HomeScreenSections rows are registered.
+    /// </summary>
+    public bool EnableHomeScreenSections { get; set; } = true;
 }

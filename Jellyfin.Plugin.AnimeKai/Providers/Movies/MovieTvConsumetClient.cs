@@ -120,7 +120,7 @@ public class MovieTvConsumetClient
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                _logger.LogWarning("MovieTvConsumetClient HTTP {Status} for {Url}", (int)resp.StatusCode, url);
+                _logger.LogDebug("MovieTvConsumetClient HTTP {Status} for {Url}", (int)resp.StatusCode, url);
                 return default;
             }
 

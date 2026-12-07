@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.AnimeKai.Configuration;
 using Jellyfin.Plugin.AnimeKai.Services;
+using Jellyfin.Plugin.AnimeKai.Services.Recommendations;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -15,14 +17,19 @@ public class AnimeSyncTask : IScheduledTask
 {
     private readonly IAnimeSyncService _syncService;
     private readonly ILogger<AnimeSyncTask> _logger;
+    private readonly AiRecommendationService? _recommendationService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AnimeSyncTask"/> class.
     /// </summary>
-    public AnimeSyncTask(IAnimeSyncService syncService, ILogger<AnimeSyncTask> logger)
+    public AnimeSyncTask(
+        IAnimeSyncService syncService,
+        ILogger<AnimeSyncTask> logger,
+        AiRecommendationService? recommendationService = null)
     {
         _syncService = syncService;
         _logger = logger;
+        _recommendationService = recommendationService;
     }
 
     /// <inheritdoc />
@@ -45,6 +52,12 @@ public class AnimeSyncTask : IScheduledTask
         {
             var result = await _syncService.SyncAllAsync(null, cancellationToken, progress).ConfigureAwait(false);
             _logger.LogInformation("Anime Kai sync completed: {Count} episodes synced across active providers.", result.TotalEpisodesSynced);
+
+            var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+            if (_recommendationService != null && config.EnableAutoRecommendProvisioning)
+            {
+                await _recommendationService.RunAutoProvisionAsync(config, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {

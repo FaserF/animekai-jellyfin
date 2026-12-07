@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.AnimeKai.Services;
 
 /// <summary>
-/// Anime discovery item returned by Seerr or Jikan fallback.
+/// Media discovery item returned by Seerr or Jikan fallback.
 /// </summary>
 public sealed record AnimeDiscoverItem(
     string Id,
@@ -22,7 +22,12 @@ public sealed record AnimeDiscoverItem(
     double? Rating,
     int? Year,
     string Source,
-    string? Slug);
+    string? Slug,
+    string MediaType = "tv",
+    int? VoteCount = null,
+    string? OriginalLanguage = null,
+    IReadOnlyList<int>? GenreIds = null,
+    bool AlreadyInSeerr = false);
 
 /// <summary>
 /// Bridge to Seerr (Jellyseerr) API for anime-filtered discovery, request tracking, and notifications,
@@ -60,6 +65,85 @@ public class SeerrBridgeService
         }
 
         return await QueryJikanAsync(query, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Discovers movies or TV series via Seerr (/api/v1/discover/movies or /discover/tv) with full metadata.
+    /// </summary>
+    public async Task<IReadOnlyList<AnimeDiscoverItem>> DiscoverMediaAsync(
+        string mediaType,
+        PluginConfiguration config,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
+        {
+            return Array.Empty<AnimeDiscoverItem>();
+        }
+
+        var endpoint = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase)
+            ? $"{config.SeerrUrl.TrimEnd('/')}/api/v1/discover/movies?sortBy=popularity.desc"
+            : $"{config.SeerrUrl.TrimEnd('/')}/api/v1/discover/tv?sortBy=popularity.desc";
+
+        return await FetchSeerrListAsync(endpoint, config, string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fetches TMDb/Seerr similar titles for a watched seed item (/api/v1/movie/{id}/similar or /tv/{id}/similar).
+    /// </summary>
+    public async Task<IReadOnlyList<AnimeDiscoverItem>> GetSimilarAsync(
+        int tmdbId,
+        string mediaType,
+        PluginConfiguration config,
+        CancellationToken cancellationToken = default)
+    {
+        if (tmdbId <= 0 || string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
+        {
+            return Array.Empty<AnimeDiscoverItem>();
+        }
+
+        var kind = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv";
+        var endpoint = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/{kind}/{tmdbId}/similar";
+        return await FetchSeerrListAsync(endpoint, config, kind, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Submits a movie or TV request to Seerr (/api/v1/request).
+    /// </summary>
+    public async Task<bool> RequestMediaAsync(
+        string title,
+        int tmdbId,
+        string mediaType,
+        PluginConfiguration config,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey) || tmdbId <= 0)
+        {
+            return false;
+        }
+
+        var isMovie = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var baseUrl = config.SeerrUrl.TrimEnd('/');
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/request");
+            req.Headers.Add("X-Api-Key", config.SeerrApiKey);
+            object payloadObj = isMovie
+                ? new { mediaType = "movie", mediaId = tmdbId }
+                : new { mediaType = "tv", mediaId = tmdbId, seasons = new[] { 1 } };
+            req.Content = new StringContent(JsonSerializer.Serialize(payloadObj), Encoding.UTF8, "application/json");
+            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Seerr {MediaType} request for {Title} (TMDB {TmdbId}): {Status}", isMovie ? "movie" : "tv", title, tmdbId, resp.StatusCode);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Seerr request failed for {Title}", title);
+            return false;
+        }
     }
 
     /// <summary>
@@ -112,14 +196,22 @@ public class SeerrBridgeService
         PluginConfiguration config,
         CancellationToken cancellationToken)
     {
+        var baseUrl = config.SeerrUrl.TrimEnd('/');
+        var endpoint = string.IsNullOrWhiteSpace(query)
+            ? $"{baseUrl}/api/v1/discover/tv?genre=16&sortBy=popularity.desc"
+            : $"{baseUrl}/api/v1/search?query={Uri.EscapeDataString(query)}";
+        return await FetchSeerrListAsync(endpoint, config, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<List<AnimeDiscoverItem>> FetchSeerrListAsync(
+        string endpoint,
+        PluginConfiguration config,
+        string? defaultMediaType,
+        CancellationToken cancellationToken)
+    {
         var results = new List<AnimeDiscoverItem>();
         try
         {
-            var baseUrl = config.SeerrUrl.TrimEnd('/');
-            var endpoint = string.IsNullOrWhiteSpace(query)
-                ? $"{baseUrl}/api/v1/discover/tv?genre=16&sortBy=popularity.desc"
-                : $"{baseUrl}/api/v1/search?query={Uri.EscapeDataString(query)}";
-
             using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
             req.Headers.Add("X-Api-Key", config.SeerrApiKey);
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
@@ -137,9 +229,9 @@ public class SeerrBridgeService
 
             foreach (var r in parsed.Results)
             {
-                if (r.MediaType != null &&
-                    !string.Equals(r.MediaType, "tv", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(r.MediaType, "movie", StringComparison.OrdinalIgnoreCase))
+                var itemType = r.MediaType ?? defaultMediaType ?? "tv";
+                if (!string.Equals(itemType, "tv", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(itemType, "movie", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -155,6 +247,7 @@ public class SeerrBridgeService
                     year = y;
                 }
 
+                var alreadyInSeerr = r.MediaInfo != null && r.MediaInfo.Status >= 2;
                 results.Add(new AnimeDiscoverItem(
                     r.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     title,
@@ -163,7 +256,12 @@ public class SeerrBridgeService
                     r.VoteAverage,
                     year,
                     "seerr",
-                    ToSlug(title)));
+                    ToSlug(title),
+                    itemType.ToLowerInvariant(),
+                    r.VoteCount,
+                    r.OriginalLanguage,
+                    r.GenreIds,
+                    alreadyInSeerr));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -172,7 +270,7 @@ public class SeerrBridgeService
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Seerr discovery query failed; falling back to Jikan");
+            _logger.LogDebug(ex, "Seerr discovery query failed for {Endpoint}", endpoint);
         }
 
         return results;
@@ -263,8 +361,17 @@ public class SeerrBridgeService
         [JsonPropertyName("overview")] public string? Overview { get; set; }
         [JsonPropertyName("posterPath")] public string? PosterPath { get; set; }
         [JsonPropertyName("voteAverage")] public double? VoteAverage { get; set; }
+        [JsonPropertyName("voteCount")] public int? VoteCount { get; set; }
+        [JsonPropertyName("originalLanguage")] public string? OriginalLanguage { get; set; }
+        [JsonPropertyName("genreIds")] public List<int>? GenreIds { get; set; }
+        [JsonPropertyName("mediaInfo")] public SeerrMediaInfo? MediaInfo { get; set; }
         [JsonPropertyName("firstAirDate")] public string? FirstAirDate { get; set; }
         [JsonPropertyName("releaseDate")] public string? ReleaseDate { get; set; }
+    }
+
+    private sealed class SeerrMediaInfo
+    {
+        [JsonPropertyName("status")] public int Status { get; set; }
     }
 
     private sealed class JikanSearchResponse

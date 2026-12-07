@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.AnimeKai.Channels;
 /// Native Jellyfin Channel providing CloudStream-style live browsing, search, and playback
 /// across configured English Anime, Movie, and TV providers. Opt-in via EnableCloudStreamChannel.
 /// </summary>
-public class AnimeKaiChannel : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
+public class AnimeKaiChannel : IChannel, ISupportsLatestMedia, IRequiresMediaInfoCallback, IHasCacheKey
 {
     private readonly CloudStreamGatewayClient _gateway;
     private readonly ILogger<AnimeKaiChannel> _logger;
@@ -129,6 +129,17 @@ public class AnimeKaiChannel : IChannel, IRequiresMediaInfoCallback, IHasCacheKe
         }
 
         return new ChannelItemResult();
+    }
+
+    public async Task<IEnumerable<ChannelItemInfo>> GetLatestMedia(ChannelLatestMediaSearch request, CancellationToken cancellationToken)
+    {
+        if (!Config.EnableCloudStreamChannel)
+        {
+            return Array.Empty<ChannelItemInfo>();
+        }
+
+        var feed = await _gateway.GetFeedsAsync("anime", "airing", 1, cancellationToken).ConfigureAwait(false);
+        return feed.Select(MapMediaToFolderItem).ToList();
     }
 
     public async Task<IEnumerable<ChannelItemInfo>> SearchAsync(string searchTerm, CancellationToken cancellationToken)

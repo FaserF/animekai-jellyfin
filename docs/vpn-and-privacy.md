@@ -7,16 +7,19 @@
 ## 1. Routing Modes & Scope
 
 ### Modes (`VpnMode` / `VPN_MODE`)
+
 - **`Off` *(default)*:** All requests connect directly over HTTPS.
 - **`Always`:** Routes matching traffic through `VpnProxyUrl` at all times.
 - **`OnDemand`:** Activates proxy routing only when streaming/scraping requests occur.
 - **`KomodoOnDemand`:** Automatically wakes an idle VPN Docker stack via Komodo Core API (`VpnKomodoUrl`, `VpnKomodoApiKey`, `VpnKomodoApiSecret`, `VpnKomodoStackId`) when a stream/scrape request arrives, and waits until the proxy is reachable.
 
 ### Route Scope (`VpnRouteScope` / `VPN_ROUTE_SCOPE`)
+
 - **`UncertainOnly` *(default, recommended)*:** Routes third-party scraping and streaming hosts (`hianime`, `zoro`, `animepahe`, `flixhq`, `sflix`, `himovies`, `goku`, `dramacool`, `narutokai`, `bleachkai`) through the VPN tunnel while keeping official metadata APIs (`AniList`, `AniSkip`, `Jikan`, `TVMaze`, `Seerr`) direct for minimal latency.
 - **`All`:** Routes all outbound HTTP requests from the plugin and `consumet-proxy` through the VPN proxy.
 
 ### Streaming-Optimized Tunneling
+
 - Persistent `CONNECT` keep-alive agents (`consumet-proxy/vpnClient.js`) and `SocketsHttpHandler.Proxy` (`VpnRoutingService.cs`) minimize TLS handshake overhead when proxying short HLS `.ts` video segments.
 - **Control Endpoints:**
   - Jellyfin: `GET /AnimeKai/Vpn/Status`, `POST /AnimeKai/Vpn/Start`

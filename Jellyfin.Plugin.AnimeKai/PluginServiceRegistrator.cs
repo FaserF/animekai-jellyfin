@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using Jellyfin.Plugin.AnimeKai.Api;
 using Jellyfin.Plugin.AnimeKai.Channels;
+using Jellyfin.Plugin.AnimeKai.Filters;
 using Jellyfin.Plugin.AnimeKai.Providers;
+using Jellyfin.Plugin.AnimeKai.Virtual;
 using Jellyfin.Plugin.AnimeKai.Providers.BleachKai;
 using Jellyfin.Plugin.AnimeKai.Providers.CloudStream;
 using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
@@ -11,6 +13,7 @@ using Jellyfin.Plugin.AnimeKai.Providers.NarutoKai;
 using Jellyfin.Plugin.AnimeKai.Providers.OnePace;
 using Jellyfin.Plugin.AnimeKai.Providers.Rezero;
 using Jellyfin.Plugin.AnimeKai.Services;
+using Jellyfin.Plugin.AnimeKai.Services.Recommendations;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
@@ -123,11 +126,28 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (TrackerSync)");
         });
         serviceCollection.AddSingleton<IAnimeStreamProvider, CloudStreamFallbackProvider>();
+        serviceCollection.AddSingleton<AnimeVirtualStore>();
         serviceCollection.AddSingleton<MediaBrowser.Controller.Channels.IChannel, AnimeKaiChannel>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<TrackerSyncService>());
+        serviceCollection.AddHostedService<AnimeHomeSectionsService>();
+        serviceCollection.AddSingleton<AnimeVirtualActionFilter>();
+        serviceCollection.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
+        {
+            options.Filters.AddService<AnimeVirtualActionFilter>();
+        });
         serviceCollection.AddSingleton<IAnimeSyncService, AnimeSyncService>();
         serviceCollection.AddSingleton<IMediaSourceProvider, AnimeMediaSourceProvider>();
         serviceCollection.AddSingleton<MediaBrowser.Controller.MediaSegments.IMediaSegmentProvider, AnimeMediaSegmentProvider>();
         serviceCollection.AddHostedService<ConsumetPlaybackGuardService>();
+
+        // AI Recommendations (OmniRoute + per-user taste profile + dismissals)
+        serviceCollection.AddHttpClient<OmniRouteChatClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(90);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (AiRecommendations)");
+        });
+        serviceCollection.AddSingleton<RecommendationDismissalStore>();
+        serviceCollection.AddSingleton<UserTasteProfileService>();
+        serviceCollection.AddSingleton<AiRecommendationService>();
     }
 }
