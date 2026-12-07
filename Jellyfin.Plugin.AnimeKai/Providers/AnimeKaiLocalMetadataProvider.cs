@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using Jellyfin.Plugin.AnimeKai.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -101,8 +102,14 @@ internal static class AnimeKaiNfoReader
 
         var changed = false;
 
+        var showTitleFromNfo = root.Element("showtitle")?.Value?.Trim();
         var title = root.Element("title")?.Value?.Trim();
-        if (!string.IsNullOrWhiteSpace(title) && !string.Equals(item.Name, title, StringComparison.Ordinal))
+        var isGenericEpisodeTitle = item is Episode epItem &&
+            AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(title, showTitleFromNfo ?? epItem.SeriesName);
+
+        if (!string.IsNullOrWhiteSpace(title) &&
+            !(item is Episode epCheck && AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(title, showTitleFromNfo ?? epCheck.SeriesName)) &&
+            !string.Equals(item.Name, title, StringComparison.Ordinal))
         {
             item.Name = title;
             item.SortName = null;
@@ -110,16 +117,32 @@ internal static class AnimeKaiNfoReader
         }
 
         var originalTitle = root.Element("originaltitle")?.Value?.Trim();
-        if (!string.IsNullOrWhiteSpace(originalTitle) && !string.Equals(item.OriginalTitle, originalTitle, StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(originalTitle) &&
+            !(item is Episode epOrig && AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(originalTitle, showTitleFromNfo ?? epOrig.SeriesName)) &&
+            !string.Equals(item.OriginalTitle, originalTitle, StringComparison.Ordinal))
         {
             item.OriginalTitle = originalTitle;
             changed = true;
         }
 
+        if (item is Episode && isGenericEpisodeTitle && item.IsLocked)
+        {
+            item.IsLocked = false;
+            changed = true;
+        }
+
         var plot = root.Element("plot")?.Value?.Trim();
-        if (!string.IsNullOrEmpty(plot) && !string.Equals(item.Overview, plot, StringComparison.Ordinal))
+        var isPlaceholderPlot = !string.IsNullOrEmpty(plot) &&
+            plot.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(plot) && !isPlaceholderPlot && !string.Equals(item.Overview, plot, StringComparison.Ordinal))
         {
             item.Overview = plot;
+            changed = true;
+        }
+        else if (isPlaceholderPlot && !string.IsNullOrEmpty(item.Overview) &&
+                 item.Overview.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase))
+        {
+            item.Overview = null;
             changed = true;
         }
 
@@ -152,15 +175,41 @@ internal static class AnimeKaiNfoReader
                 changed = true;
             }
 
-            if (ep.AirsBeforeSeasonNumber.HasValue || ep.AirsAfterSeasonNumber.HasValue || ep.AirsBeforeEpisodeNumber.HasValue)
+            if (IsFanEditPath(item.Path))
             {
-                ep.AirsBeforeSeasonNumber = null;
-                ep.AirsAfterSeasonNumber = null;
-                ep.AirsBeforeEpisodeNumber = null;
-                changed = true;
+                if (ep.AirsBeforeSeasonNumber.HasValue || ep.AirsAfterSeasonNumber.HasValue || ep.AirsBeforeEpisodeNumber.HasValue)
+                {
+                    ep.AirsBeforeSeasonNumber = null;
+                    ep.AirsAfterSeasonNumber = null;
+                    ep.AirsBeforeEpisodeNumber = null;
+                    changed = true;
+                }
+            }
+            else if (ep.ParentIndexNumber == 0)
+            {
+                if (int.TryParse(root.Element("airsbefore_season")?.Value ?? root.Element("displayseason")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var abs) &&
+                    ep.AirsBeforeSeasonNumber != abs)
+                {
+                    ep.AirsBeforeSeasonNumber = abs;
+                    changed = true;
+                }
+
+                if (int.TryParse(root.Element("airsafter_season")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var aas) &&
+                    ep.AirsAfterSeasonNumber != aas)
+                {
+                    ep.AirsAfterSeasonNumber = aas;
+                    changed = true;
+                }
+
+                if (int.TryParse(root.Element("airsbefore_episode")?.Value ?? root.Element("displayepisode")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var abe) &&
+                    ep.AirsBeforeEpisodeNumber != abe)
+                {
+                    ep.AirsBeforeEpisodeNumber = abe;
+                    changed = true;
+                }
             }
 
-            if (ep.ProviderIds != null && ep.ProviderIds.Count > 0)
+            if (IsFanEditPath(item.Path) && ep.ProviderIds != null && ep.ProviderIds.Count > 0)
             {
                 ep.ProviderIds.Clear();
                 changed = true;
@@ -187,15 +236,33 @@ internal static class AnimeKaiNfoReader
         }
 
         var lockText = root.Element("lockdata")?.Value?.Trim();
-        var shouldLock = string.Equals(lockText, "true", StringComparison.OrdinalIgnoreCase);
+        var shouldLock = string.Equals(lockText, "true", StringComparison.OrdinalIgnoreCase) &&
+                         !isPlaceholderPlot &&
+                         !(item is Episode && isGenericEpisodeTitle);
         if (shouldLock && !item.IsLocked)
         {
             item.IsLocked = true;
             changed = true;
         }
+        else if ((isPlaceholderPlot || (item is Movie && string.IsNullOrWhiteSpace(plot))) && item.IsLocked)
+        {
+            item.IsLocked = false;
+            changed = true;
+        }
 
         return changed;
     }
+
+    private static bool IsFanEditPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        (path.Contains("One Pace", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("OnePace", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("Naruto Kai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("NarutoKai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("Bleach Kai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("BleachKai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("[The Perfect Run]", StringComparison.OrdinalIgnoreCase));
 
     private static bool ApplySeriesAndMovieFields(BaseItem item, XElement root)
     {
@@ -231,6 +298,24 @@ internal static class AnimeKaiNfoReader
         {
             item.Studios = new[] { studio };
             changed = true;
+        }
+
+        if (int.TryParse(root.Element("year")?.Value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var prodYear) &&
+            prodYear > 1900 && item.ProductionYear != prodYear)
+        {
+            item.ProductionYear = prodYear;
+            changed = true;
+        }
+
+        if (int.TryParse(root.Element("runtime")?.Value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rtMinutes) &&
+            rtMinutes > 0)
+        {
+            var ticks = TimeSpan.FromMinutes(rtMinutes).Ticks;
+            if (item.RunTimeTicks != ticks)
+            {
+                item.RunTimeTicks = ticks;
+                changed = true;
+            }
         }
 
         return changed;
@@ -300,6 +385,11 @@ internal static class AnimeKaiNfoReader
 
                 try
                 {
+                    if (File.GetLastWriteTimeUtc(nfoPath) <= item.DateLastSaved)
+                    {
+                        continue;
+                    }
+
                     if (ApplyNfoToItem(item, nfoPath))
                     {
                         await libraryManager.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
@@ -348,7 +438,31 @@ public abstract class AbstractAnimeKaiLocalProvider<TItem> : ILocalMetadataProvi
     public string Name => "Anime Kai & Fan-Edits (Local NFO)";
 
     /// <inheritdoc />
-    public int Order => 0;
+    public int Order => IsAnimeMultiSourceActive(null) ? 100 : 0;
+
+    internal static bool IsAnimeMultiSourceInstalled() =>
+        AppDomain.CurrentDomain.GetAssemblies().Any(a =>
+        {
+            var name = a.GetName().Name;
+            return !string.IsNullOrEmpty(name) && name.Contains("AnimeMultiSource", StringComparison.OrdinalIgnoreCase);
+        });
+
+    internal static bool IsFanEditPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        (path.Contains("One Pace", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("OnePace", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("Naruto Kai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("NarutoKai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("Bleach Kai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("BleachKai", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("[The Perfect Run]", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsAnimeMultiSourceActive(string? path)
+    {
+        var prefer = Configuration.PluginConfigurationDefaults.PreferAnimeMultiSource(Plugin.Instance?.Configuration);
+        return prefer && !IsFanEditPath(path) && IsAnimeMultiSourceInstalled();
+    }
 
     /// <inheritdoc />
     public bool HasChanged(BaseItem item, IDirectoryService directoryService)
@@ -372,8 +486,23 @@ public abstract class AbstractAnimeKaiLocalProvider<TItem> : ILocalMetadataProvi
             var item = new TItem();
             if (AnimeKaiNfoReader.ApplyNfoToItem(item, nfoPath))
             {
-                result.Item = item;
-                result.HasMetadata = true;
+                if (IsAnimeMultiSourceActive(info.Path))
+                {
+                    // Yield primary metadata fields to AnimeMultiSource; only pass ProviderIds as helpful lookup hints without locking.
+                    var hinted = new TItem();
+                    foreach (var kv in item.ProviderIds)
+                    {
+                        hinted.ProviderIds[kv.Key] = kv.Value;
+                    }
+                    hinted.IsLocked = false;
+                    result.Item = hinted;
+                    result.HasMetadata = hinted.ProviderIds.Count > 0;
+                }
+                else
+                {
+                    result.Item = item;
+                    result.HasMetadata = true;
+                }
             }
         }
         catch (Exception ex)

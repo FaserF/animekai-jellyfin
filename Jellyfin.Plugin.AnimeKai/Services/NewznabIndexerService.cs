@@ -135,14 +135,25 @@ public class NewznabIndexerService
         else if (!string.IsNullOrWhiteSpace(config.ConsumetApiUrl))
         {
             using var animeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            animeCts.CancelAfter(TimeSpan.FromSeconds(12));
+            animeCts.CancelAfter(TimeSpan.FromSeconds(25));
             var animeTask = Task.Run(async () =>
             {
                 try
                 {
-                    var results = await SearchConsumetAsync(resolvedQuery, config, animeCts.Token).ConfigureAwait(false);
+                    var rawResults = await SearchConsumetAsync(resolvedQuery, config, animeCts.Token).ConfigureAwait(false);
+                    var results = RankAndFilterConsumetResults(rawResults, resolvedQuery, season);
                     var infos = await Task.WhenAll(
-                        results.Take(3).Select(async show => (show, info: await FetchConsumetInfoAsync(show.Id, config, animeCts.Token).ConfigureAwait(false)))
+                        results.Take(3).Select(async show =>
+                        {
+                            try
+                            {
+                                return (show, info: await FetchConsumetInfoAsync(show.Id, config, animeCts.Token).ConfigureAwait(false));
+                            }
+                            catch (Exception)
+                            {
+                                return (show, info: (ConsumetAnimeInfo?)null);
+                            }
+                        })
                     ).ConfigureAwait(false);
                     return infos;
                 }
@@ -482,6 +493,21 @@ public class NewznabIndexerService
         }
 
         return list;
+    }
+
+    private static List<ConsumetSearchItem> RankAndFilterConsumetResults(List<ConsumetSearchItem> items, string query, int? season)
+    {
+        var qTokens = query.ToLowerInvariant().Split(new[] { ' ', ':', '-', '_', '!', '?' }, StringSplitOptions.RemoveEmptyEntries).Where(t => t.Length > 1).ToHashSet();
+        if (qTokens.Count == 0) return items;
+        var scored = items.Select(item =>
+        {
+            var tLower = item.Title.ToLowerInvariant();
+            var tTokens = tLower.Split(new[] { ' ', ':', '-', '_', '!', '?' }, StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+            var overlap = qTokens.Count(t => tTokens.Contains(t));
+            var bonus = (season is >= 2 && (tLower.Contains($"season {season}") || tLower.Contains($" {season}"))) ? 1 : 0;
+            return (item, score: overlap * 10 + bonus - (tLower.Contains("special") || tLower.Contains("recap") ? 2 : 0));
+        }).Where(x => x.score >= 10).OrderByDescending(x => x.score).Select(x => x.item).ToList();
+        return scored.Count > 0 ? scored : items.Take(1).ToList();
     }
 
     private async Task<ConsumetAnimeInfo?> FetchConsumetInfoAsync(string slug, PluginConfiguration config, CancellationToken cancellationToken)

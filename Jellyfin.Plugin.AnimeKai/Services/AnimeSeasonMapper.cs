@@ -21,7 +21,7 @@ internal static class AnimeSeasonMapper
         @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SpecialSuffixRegex = new(
-        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Final\s+Season|Episode\s+0.*)$",
+        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Episode\s+0.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset, bool IsSpecial) ResolveDynamicMapping(
@@ -81,6 +81,17 @@ internal static class AnimeSeasonMapper
         // 4. Direct match against AniList PARENT/PREQUEL TV title or AniZip TVDB/TMDB ID when title differs from Season 1
         if (enriched != null && (enriched.SequelNumber >= 2 || !string.IsNullOrWhiteSpace(enriched.ParentSeriesTitle)))
         {
+            var hasExplicitSequelHint =
+                Regex.IsMatch(showSlug ?? string.Empty, @"(?:season-\d+|part-\d+|\bii\b|\biii\b|\biv\b|2nd|3rd|4th)", RegexOptions.IgnoreCase) ||
+                Regex.IsMatch(rawTitle, @"(?:\b(?:ii|iii|iv|2nd|3rd|4th)\b|!!)", RegexOptions.IgnoreCase);
+            if (!hasExplicitSequelHint &&
+                !string.IsNullOrWhiteSpace(enriched.ParentSeriesTitle) &&
+                string.Equals(NormalizeTitleKey(workingTitle), NormalizeTitleKey(enriched.ParentSeriesTitle), StringComparison.Ordinal))
+            {
+                var baseMatch = MatchExistingFolderName(workingTitle, existingTvRoots) ?? workingTitle;
+                return (baseMatch, 1, epOffset, false);
+            }
+
             var idMatched = MatchExistingFolderByProviderId(enriched.TvdbId, enriched.TmdbId, existingTvRoots);
             if (!string.IsNullOrWhiteSpace(idMatched))
             {
@@ -103,7 +114,7 @@ internal static class AnimeSeasonMapper
         }
 
         var canonical = MatchExistingFolderName(workingTitle, existingTvRoots);
-        if (canonical == null && enriched == null)
+        if (canonical == null && enriched == null && SpecialSuffixRegex.IsMatch(workingTitle))
         {
             var prefixMatch = MatchExistingFolderByPrefix(workingTitle, existingTvRoots);
             if (!string.IsNullOrWhiteSpace(prefixMatch))

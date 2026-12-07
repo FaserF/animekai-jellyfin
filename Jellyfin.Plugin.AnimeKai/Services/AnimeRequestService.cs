@@ -103,29 +103,55 @@ public class AnimeRequestService
 
         Plugin.Instance?.SaveConfiguration();
 
-        var syncResult = await _syncService.SyncAllAsync(matchedProvider, cancellationToken).ConfigureAwait(false);
-        var status = syncResult.Success && syncResult.TotalEpisodesSynced > 0 ? "Available" : "Pending";
-        var msg = syncResult.TotalEpisodesSynced > 0
-            ? $"Synced {syncResult.TotalEpisodesSynced} episodes via {matchedProvider}."
-            : $"Queued {effectiveSlug} on {matchedProvider} ({syncResult.Message}).";
-
-        if (status == "Available")
-        {
-            await _seerrBridge.NotifyFulfilledAsync(title, tmdbId, requestedBy, config, cancellationToken).ConfigureAwait(false);
-        }
-
-        var record = new AnimeRequestRecord(
+        var user = string.IsNullOrWhiteSpace(requestedBy) ? "Jellyfin User" : requestedBy;
+        var initialRecord = new AnimeRequestRecord(
             reqId,
             title,
             effectiveSlug,
-            string.IsNullOrWhiteSpace(requestedBy) ? "Jellyfin User" : requestedBy,
-            status,
-            msg,
+            user,
+            "Syncing",
+            $"Queued {effectiveSlug} on {matchedProvider}; syncing in background.",
             DateTime.UtcNow,
-            syncResult.TotalEpisodesSynced);
+            0);
+        _requests[reqId] = initialRecord;
+        _logger.LogInformation("Anime request {Id} ({Title}) queued on {Provider} for {User}", reqId, title, matchedProvider, user);
 
-        _requests[reqId] = record;
-        _logger.LogInformation("Anime request {Id} ({Title}) -> {Status}: {Msg}", reqId, title, status, msg);
-        return record;
+        // Run sync in background with independent CancellationToken so HTTP client timeouts never cancel the sync
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var syncResult = await _syncService.SyncAllAsync(matchedProvider, CancellationToken.None).ConfigureAwait(false);
+                var status = syncResult.Success && syncResult.TotalEpisodesSynced > 0 ? "Available" : "Pending";
+                var msg = syncResult.TotalEpisodesSynced > 0
+                    ? $"Synced {syncResult.TotalEpisodesSynced} episodes via {matchedProvider}."
+                    : $"Queued {effectiveSlug} on {matchedProvider} ({syncResult.Message}).";
+
+                if (status == "Available")
+                {
+                    await _seerrBridge.NotifyFulfilledAsync(title, tmdbId, user, config, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                _requests[reqId] = initialRecord with
+                {
+                    Status = status,
+                    Message = msg,
+                    EpisodesSynced = syncResult.TotalEpisodesSynced
+                };
+                _logger.LogInformation("Anime request {Id} ({Title}) -> {Status}: {Msg}", reqId, title, status, msg);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Background fulfillment failed for anime request {Id} ({Title})", reqId, title);
+                _requests[reqId] = initialRecord with
+                {
+                    Status = "Pending",
+                    Message = $"Sync error on {matchedProvider}: {ex.Message}"
+                };
+            }
+        });
+
+        await Task.CompletedTask.ConfigureAwait(false);
+        return initialRecord;
     }
 }

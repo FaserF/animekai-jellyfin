@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.AnimeKai.Configuration;
 /// Universal configuration settings for Anime Kai &amp; Fan-Edits plugin.
 /// Supports multi-provider synchronization for Re:Zero Perfect Run, One Pace, Naruto Kai, Bleach Kai, and Consumet HLS Gateway.
 /// </summary>
-public class PluginConfiguration : BasePluginConfiguration
+public partial class PluginConfiguration : BasePluginConfiguration
 {
     // ==========================================
     // Global & Storage Settings
@@ -77,6 +77,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets a value indicating whether opposite-mode generated .strm pointers should be removed after an MP4 is downloaded.
     /// </summary>
     public bool CleanOppositeModeFiles { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the external Anime Multi Source plugin (webbster64/jellyfin-plugin-AnimeMultiSource)
+    /// should be used as primary metadata provider when installed, keeping AnimeKai's built-in metadata as secondary fallback.
+    /// </summary>
+    public bool PreferAnimeMultiSource { get; set; } = true;
 
     // ==========================================
     // Provider 1: Re:Zero - The Perfect Run
@@ -364,6 +370,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public int ConsumetTrendingGraceDays { get; set; } = 7;
 
+    /// <summary>
+    /// Gets or sets the maximum episode count for auto-synced trending series (default: 150, 0 = unlimited).
+    /// </summary>
+    public int ConsumetMaxTrendingEpisodes { get; set; } = 150;
+
+    /// <summary>
+    /// Gets or sets the maximum episodes synced per series (0 = unlimited). When &gt; 0, only the newest N episodes are synced.
+    /// </summary>
+    public int ConsumetMaxEpisodesPerSeries { get; set; }
+
     // ==========================================
     // Seerr Integration & User Request Portal
     // ==========================================
@@ -475,9 +491,109 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public string StreamSigningSecret { get; set; } = string.Empty;
 
+    // ==========================================
+    // Universal VPN & Privacy Routing
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets a value indicating whether universal VPN routing is enabled for legally uncertain providers.
+    /// </summary>
+    public bool EnableVpn { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the VPN mode ("Off", "HttpProxy", "Socks5Proxy", or "KomodoOnDemand").
+    /// </summary>
+    public string VpnMode { get; set; } = "Off";
+
+    /// <summary>
+    /// Gets or sets the HTTP/SOCKS5 proxy URL exposed by the VPN container (e.g. http://172.17.0.1:18888).
+    /// </summary>
+    public string VpnProxyUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the routing scope ("UncertainOnly" [default] or "All").
+    /// </summary>
+    public string VpnRouteScope { get; set; } = "UncertainOnly";
+
+    /// <summary>
+    /// Gets or sets the preferred PrivadoVPN / VPN exit country code (CH, NL, AL, DE, US, GB).
+    /// </summary>
+    public string VpnPreferredCountry { get; set; } = "CH";
+
+    /// <summary>
+    /// Gets or sets the Komodo Core URL for on-demand VPN stack startup (e.g. http://127.0.0.1:9120).
+    /// </summary>
+    public string VpnKomodoUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Komodo API Key for on-demand VPN stack startup.
+    /// </summary>
+    public string VpnKomodoApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Komodo API Secret for on-demand VPN stack startup.
+    /// </summary>
+    public string VpnKomodoApiSecret { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Komodo Stack ID for the VPN container (e.g. privado-exit-node).
+    /// </summary>
+    public string VpnKomodoStackId { get; set; } = string.Empty;
+
+    // ==========================================
+    // YouTube Fan-Dub Fallback (via Jellyfin.Plugin.YouTube)
+    // ==========================================
+
+    /// <summary>
+    /// Gets or sets a value indicating whether YouTube Fan-Dub fallback is enabled when Consumet lacks an English dub.
+    /// </summary>
+    public bool EnableYouTubeFanDubFallback { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the internal Jellyfin base URL used to query FaserF's YouTube plugin API.
+    /// </summary>
+    public string YouTubePluginBaseUrl { get; set; } = "http://127.0.0.1:8096";
+
+    /// <summary>
+    /// Gets or sets the playback mode for YouTube Fan-Dubs ("Hybrid", "Standalone", or "AudioMux").
+    /// Hybrid muxes YouTube audio onto Consumet video when durations match within 5s, otherwise plays YouTube video+audio directly.
+    /// </summary>
+    public string YouTubeFanDubMode { get; set; } = "Hybrid";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether automatic YouTube search fallback is enabled when no playlist override matches.
+    /// </summary>
+    public bool EnableYouTubeFanDubAutoSearch { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the next series episode should be automatically prefetched and cached after the current episode finishes remuxing.
+    /// </summary>
+    public bool EnableNextEpisodePrefetch { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets Show=PlaylistId overrides (semicolon or newline separated) for YouTube English fan-dubs.
+    /// Pre-seeded with verified playlists from @AnimationDubVerseEnglish.
+    /// </summary>
+    public string YouTubeFanDubPlaylists { get; set; } =
+        "The King's Avatar=PLJU4ytgrNzdg;" +
+        "Quanzhi Gaoshou=PLJU4ytgrNzdg;" +
+        "Fox Spirit Matchmaker=PLBxOcRnxRNdI;" +
+        "Huyao Xiaohongniang=PLBxOcRnxRNdI;" +
+        "Versatile Mage=PLflNngkJjkkM;" +
+        "Quanzhi Fashi=PLflNngkJjkkM;" +
+        "Battle Through the Heavens=PLGBRWxoMoNQc;" +
+        "Doupo Cangqiong=PLGBRWxoMoNQc;" +
+        "Martial Universe=PLc0PsNPTZhXs;" +
+        "Wu Dong Qian Kun=PLc0PsNPTZhXs";
+
     /// <summary>
     /// Clones this configuration.
     /// </summary>
     /// <returns>A memberwise clone of this configuration.</returns>
     internal PluginConfiguration Clone() => (PluginConfiguration)MemberwiseClone();
+}
+
+internal static class PluginConfigurationDefaults
+{
+    internal static bool PreferAnimeMultiSource(PluginConfiguration? cfg) => cfg?.PreferAnimeMultiSource ?? true;
 }

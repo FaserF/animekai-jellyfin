@@ -233,7 +233,7 @@ public class ProviderTests
             "Manga canon edit.",
             posterUrl: "https://archive.org/download/bleach-kai-posters/bleach_kai_poster.jpg");
 
-        showNfo.Should().Contain("<lockdata>true</lockdata>");
+        showNfo.Should().Contain("<lockdata>false</lockdata>");
         showNfo.Should().NotContain("archive.org/download");
         showNfo.Should().NotContain("<thumb");
 

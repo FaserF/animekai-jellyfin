@@ -58,14 +58,7 @@ public class AnimeMediaSegmentProvider : IMediaSegmentProvider
     /// <inheritdoc />
     public ValueTask<bool> Supports(BaseItem item)
     {
-        if (item is not Episode || string.IsNullOrWhiteSpace(item.Path))
-        {
-            return ValueTask.FromResult(false);
-        }
-
-        var isAnimeKai = item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) ||
-                         item.Path.Contains("animekai", StringComparison.OrdinalIgnoreCase);
-        return ValueTask.FromResult(isAnimeKai);
+        return ValueTask.FromResult(item is Episode && !string.IsNullOrWhiteSpace(item.Path));
     }
 
     /// <inheritdoc />
@@ -90,49 +83,112 @@ public class AnimeMediaSegmentProvider : IMediaSegmentProvider
         // 2. Fall back to AniSkip v2 API using AniList -> MAL ID lookup
         if (segments.Count == 0 && episode.IndexNumber is > 0)
         {
-            var seriesName = episode.SeriesName;
+            var rawSeriesName = episode.SeriesName;
+            var cleanSeriesName = string.IsNullOrWhiteSpace(rawSeriesName)
+                ? null
+                : System.Text.RegularExpressions.Regex.Replace(rawSeriesName, @"\s*(?:\(\d{4}\)|\[tvdb(?:id)?-\d+\])", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
             var seasonNum = episode.ParentIndexNumber ?? 1;
-            if (!string.IsNullOrWhiteSpace(seriesName))
+            int? resolvedMalId = null;
+
+            // Check Series ProviderIds for MAL ID first (Season 1)
+            if (seasonNum == 1 && episode.Series?.ProviderIds != null)
             {
-                var queryTitle = seasonNum > 1 ? $"{seriesName} Season {seasonNum}" : seriesName;
+                if ((episode.Series.ProviderIds.TryGetValue("Mal", out var malStr) ||
+                     episode.Series.ProviderIds.TryGetValue("MyAnimeList", out malStr)) &&
+                    int.TryParse(malStr, out var parsedMal) && parsedMal > 0)
+                {
+                    resolvedMalId = parsedMal;
+                }
+            }
+
+            if (resolvedMalId is null && !string.IsNullOrWhiteSpace(cleanSeriesName))
+            {
+                var queryTitle = seasonNum > 1 ? $"{cleanSeriesName} Season {seasonNum}" : cleanSeriesName;
                 var meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, queryTitle, _logger, cancellationToken).ConfigureAwait(false);
                 if (meta?.MalId is null or <= 0 && seasonNum > 1)
                 {
-                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, seriesName, _logger, cancellationToken).ConfigureAwait(false);
+                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, cleanSeriesName, _logger, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (meta?.MalId is null or <= 0 && !string.IsNullOrWhiteSpace(episode.Series?.OriginalTitle))
+                {
+                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, episode.Series.OriginalTitle, _logger, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (meta?.MalId is > 0)
                 {
-                    var skipTimes = await _aniSkipService.GetSkipTimesAsync(meta.MalId.Value, episode.IndexNumber.Value, cancellationToken).ConfigureAwait(false);
-                    foreach (var seg in skipTimes)
-                    {
-                        if (seg.EndTime <= seg.StartTime)
-                        {
-                            continue;
-                        }
-
-                        var segType = seg.SkipType.ToLowerInvariant() switch
-                        {
-                            "op" or "mixed-op" => MediaSegmentType.Intro,
-                            "ed" or "mixed-ed" => MediaSegmentType.Outro,
-                            "recap" => MediaSegmentType.Recap,
-                            _ => MediaSegmentType.Unknown
-                        };
-
-                        if (segType == MediaSegmentType.Unknown)
-                        {
-                            continue;
-                        }
-
-                        segments.Add(new MediaSegmentDto
-                        {
-                            ItemId = episode.Id,
-                            Type = segType,
-                            StartTicks = TimeSpan.FromSeconds(seg.StartTime).Ticks,
-                            EndTicks = TimeSpan.FromSeconds(seg.EndTime).Ticks
-                        });
-                    }
+                    resolvedMalId = meta.MalId.Value;
                 }
+            }
+
+            if (resolvedMalId is > 0)
+            {
+                var skipTimes = await _aniSkipService.GetSkipTimesAsync(resolvedMalId.Value, episode.IndexNumber.Value, cancellationToken).ConfigureAwait(false);
+                foreach (var seg in skipTimes)
+                {
+                    if (seg.EndTime <= seg.StartTime)
+                    {
+                        continue;
+                    }
+
+                    var segType = seg.SkipType.ToLowerInvariant() switch
+                    {
+                        "op" or "mixed-op" => MediaSegmentType.Intro,
+                        "ed" or "mixed-ed" => MediaSegmentType.Outro,
+                        "recap" => MediaSegmentType.Recap,
+                        _ => MediaSegmentType.Unknown
+                    };
+
+                    if (segType == MediaSegmentType.Unknown)
+                    {
+                        continue;
+                    }
+
+                    segments.Add(new MediaSegmentDto
+                    {
+                        ItemId = episode.Id,
+                        Type = segType,
+                        StartTicks = TimeSpan.FromSeconds(seg.StartTime).Ticks,
+                        EndTicks = TimeSpan.FromSeconds(seg.EndTime).Ticks
+                    });
+                }
+            }
+        }
+
+        // 3. Fall back to Consumet / MegaPlay inline intro/outro timestamps on .strm files when intro or outro is missing
+        var hasIntro = segments.Any(s => s.Type == MediaSegmentType.Intro);
+        var hasOutro = segments.Any(s => s.Type == MediaSegmentType.Outro);
+        if ((!hasIntro || !hasOutro) && episode.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) && File.Exists(episode.Path))
+        {
+            try
+            {
+                var strmUrl = (await File.ReadAllTextAsync(episode.Path, cancellationToken).ConfigureAwait(false)).Trim();
+                var watch = await ConsumetMetadataEnricher.FetchWatchMetadataAsync(_httpClient, strmUrl, Plugin.Instance?.Configuration?.ConsumetApiUrl, _logger, cancellationToken).ConfigureAwait(false);
+                if (!hasIntro && watch?.Intro is { } intro && intro.End > intro.Start)
+                {
+                    segments.Add(new MediaSegmentDto
+                    {
+                        ItemId = episode.Id,
+                        Type = MediaSegmentType.Intro,
+                        StartTicks = TimeSpan.FromSeconds(intro.Start).Ticks,
+                        EndTicks = TimeSpan.FromSeconds(intro.End).Ticks
+                    });
+                }
+
+                if (!hasOutro && watch?.Outro is { } outro && outro.End > outro.Start)
+                {
+                    segments.Add(new MediaSegmentDto
+                    {
+                        ItemId = episode.Id,
+                        Type = MediaSegmentType.Outro,
+                        StartTicks = TimeSpan.FromSeconds(outro.Start).Ticks,
+                        EndTicks = TimeSpan.FromSeconds(outro.End).Ticks
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not fetch Consumet intro/outro fallback for {Path}", episode.Path);
             }
         }
 
@@ -195,6 +251,12 @@ public class AnimeMediaSegmentProvider : IMediaSegmentProvider
     {
         try
         {
+            var isStrm = episode.Path?.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) == true;
+            if (!isStrm && _chapterRepository.GetChapters(episode.Id).Count > 0)
+            {
+                return;
+            }
+
             var chapters = new List<ChapterInfo>();
             var ordered = segments.OrderBy(s => s.StartTicks).ToList();
             if (ordered[0].StartTicks > TimeSpan.FromSeconds(5).Ticks)

@@ -469,14 +469,18 @@ public class RezeroStreamProvider : IAnimeStreamProvider
             return config.TargetSeriesPath;
         }
 
-        // Auto-detect existing Re:Zero series directory across common TV locations
-        var commonRoots = new[] { "/data/tv", "/data/Serien", "/tv", "/media/tv" };
+        // Auto-detect existing Re:Zero series directory across common TV and AnimeKai locations
+        var commonRoots = new[] { "/data/animekai/tv", "/data/tv", "/data/Serien", "/tv", "/media/tv" };
+        var candidateNames = new[] { "Re: ZERO, Starting Life in Another World", "Re - ZERO, Starting Life in Another World" };
         foreach (var r in commonRoots)
         {
-            var candidate = Path.Combine(r, "Re - ZERO, Starting Life in Another World");
-            if (Directory.Exists(candidate))
+            foreach (var name in candidateNames)
             {
-                return candidate;
+                var candidate = Path.Combine(r, name);
+                if (Directory.Exists(candidate))
+                {
+                    return candidate;
+                }
             }
         }
 
@@ -489,10 +493,13 @@ public class RezeroStreamProvider : IAnimeStreamProvider
                 {
                     foreach (var loc in vf.Locations)
                     {
-                        var candidate = Path.Combine(loc, "Re - ZERO, Starting Life in Another World");
-                        if (Directory.Exists(candidate))
+                        foreach (var name in candidateNames)
                         {
-                            return candidate;
+                            var candidate = Path.Combine(loc, name);
+                            if (Directory.Exists(candidate))
+                            {
+                                return candidate;
+                            }
                         }
                     }
                 }

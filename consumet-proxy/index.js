@@ -1,52 +1,28 @@
 const express = require('express');
+const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const { httpAgent, httpsAgent, authMiddleware } = require('./security');
+const vpnClient = require('./vpnClient');
 const createMoviesRouter = require('./moviesRoutes');
+const { createCloudStreamRouter } = require('./providers/cloudstreamRegistry');
 
 const app = express();
 app.use(authMiddleware);
 const PORT = process.env.PORT || 3000;
 app.use('/movies', createMoviesRouter(PORT));
+app.use('/cs', createCloudStreamRouter());
 
 // Caches
 const episodeCache = new Map();
 const animeInfoCache = new Map();
 const trendingCache = new Map();
 
-// Naruto Kai Volume to Episode mapping
-// Vol 1-27: Naruto (anime ID 1335)
-// Vol 28-72: Naruto Shippuden (anime ID 600)
-const NARUTO_KAI_MAP = {
-    1: { anime: 'naruto-1335', epNum: 1 },
-    2: { anime: 'naruto-1335', epNum: 6 },
-    3: { anime: 'naruto-1335', epNum: 11 },
-    4: { anime: 'naruto-1335', epNum: 16 },
-    5: { anime: 'naruto-1335', epNum: 21 },
-    6: { anime: 'naruto-1335', epNum: 26 },
-    7: { anime: 'naruto-1335', epNum: 31 },
-    8: { anime: 'naruto-1335', epNum: 37 },
-    9: { anime: 'naruto-1335', epNum: 42 },
-    10: { anime: 'naruto-1335', epNum: 46 },
-    11: { anime: 'naruto-1335', epNum: 51 },
-    12: { anime: 'naruto-1335', epNum: 56 },
-    13: { anime: 'naruto-1335', epNum: 61 },
-    14: { anime: 'naruto-1335', epNum: 67 },
-    15: { anime: 'naruto-1335', epNum: 72 },
-    16: { anime: 'naruto-1335', epNum: 77 },
-    17: { anime: 'naruto-1335', epNum: 82 },
-    18: { anime: 'naruto-1335', epNum: 87 },
-    19: { anime: 'naruto-1335', epNum: 92 },
-    20: { anime: 'naruto-1335', epNum: 97 },
-    21: { anime: 'naruto-1335', epNum: 102 },
-    22: { anime: 'naruto-1335', epNum: 107 },
-    23: { anime: 'naruto-1335', epNum: 112 },
-    24: { anime: 'naruto-1335', epNum: 118 },
-    25: { anime: 'naruto-1335', epNum: 123 },
-    26: { anime: 'naruto-1335', epNum: 128 },
-    27: { anime: 'naruto-1335', epNum: 133 }
-};
+// Naruto Kai Volume to Episode mapping (Vol 1-27: Naruto 1335, Vol 28-72: Shippuden 600)
+const NARUTO_KAI_STARTS = [1, 6, 11, 16, 21, 26, 31, 37, 42, 46, 51, 56, 61, 67, 72, 77, 82, 87, 92, 97, 102, 107, 112, 118, 123, 128, 133];
+const NARUTO_KAI_MAP = {};
+NARUTO_KAI_STARTS.forEach((epNum, idx) => { NARUTO_KAI_MAP[idx + 1] = { anime: 'naruto-1335', epNum }; });
 for (let v = 28; v <= 72; v++) {
     const epNum = Math.min(500, Math.max(1, Math.round((v - 28) * (479 / 44)) + 1));
     NARUTO_KAI_MAP[v] = { anime: 'naruto-shippuden-600', epNum: epNum };
@@ -65,39 +41,57 @@ for (let v = 1; v <= 36; v++) {
     BLEACH_KAI_MAP[v] = { anime: 'bleach-1369', epNum: epNum };
 }
 
-function fetchUrl(targetUrl, headers = {}, retriesLeft = 2) {
+function fetchUrl(targetUrl, headers = {}, retriesLeft = 2, provider = 'hianime') {
     return new Promise((resolve, reject) => {
         const u = new URL(targetUrl);
         const client = u.protocol === 'https:' ? https : http;
+        const agent = u.protocol === 'https:' ? (vpnClient.getHttpsAgent(provider) || httpsAgent) : httpAgent;
         const req = client.get(targetUrl, {
-            agent: u.protocol === 'https:' ? httpsAgent : httpAgent,
+            agent,
+            timeout: 20000,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
                 ...headers
             }
         }, (res) => {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                res.resume();
                 const nextUrl = new URL(res.headers.location, targetUrl).toString();
-                return resolve(fetchUrl(nextUrl, headers, retriesLeft));
+                return resolve(fetchUrl(nextUrl, headers, retriesLeft, provider));
             }
-            let data = [];
+            const data = [];
             res.on('data', chunk => data.push(chunk));
             res.on('end', () => {
-                if (res.statusCode === 429 && retriesLeft > 0) {
-                    const retrySec = Math.min(15, Math.max(2, parseInt(res.headers['retry-after'] || '5', 10) || 5));
+                if ((res.statusCode === 429 || res.statusCode >= 500) && retriesLeft > 0) {
+                    const retrySec = res.statusCode === 429
+                        ? Math.min(15, Math.max(2, parseInt(res.headers['retry-after'] || '5', 10) || 5))
+                        : 1;
                     return setTimeout(() => {
-                        fetchUrl(targetUrl, headers, retriesLeft - 1).then(resolve, reject);
+                        fetchUrl(targetUrl, headers, retriesLeft - 1, provider).then(resolve, reject);
                     }, retrySec * 1000);
                 }
+                const buf = Buffer.concat(data);
                 resolve({
                     status: res.statusCode,
                     headers: res.headers,
-                    body: Buffer.concat(data).toString('utf-8'),
-                    buffer: Buffer.concat(data)
+                    body: buf.toString('utf-8'),
+                    buffer: buf
                 });
             });
+            res.on('error', (err) => {
+                if (retriesLeft > 0) {
+                    return setTimeout(() => fetchUrl(targetUrl, headers, retriesLeft - 1, provider).then(resolve, reject), 600);
+                }
+                reject(err);
+            });
         });
-        req.on('error', reject);
+        req.on('timeout', () => req.destroy(new Error('Request timeout')));
+        req.on('error', (err) => {
+            if (retriesLeft > 0) {
+                return setTimeout(() => fetchUrl(targetUrl, headers, retriesLeft - 1, provider).then(resolve, reject), 600);
+            }
+            reject(err);
+        });
     });
 }
 
@@ -181,7 +175,8 @@ async function resolveEpisodeStream(episodeId, category = 'sub') {
     const hasDub = /data-type="dub"/i.test(srvHtml);
 
     const hashes = [];
-    const prefRe = new RegExp(`data-type="${cat}"[^>]*data-server-name="ZokoAnime"[^>]*data-hash="([^"]+)"`);
+    const preferredServer = cat === 'dub' ? 'HD-1' : 'ZokoAnime';
+    const prefRe = new RegExp(`data-type="${cat}"[^>]*data-server-name="${preferredServer}"[^>]*data-hash="([^"]+)"`);
     const prefMatch = srvHtml.match(prefRe);
     if (prefMatch) hashes.push(prefMatch[1]);
     const allRe = new RegExp(`data-type="${cat}"[^>]*data-hash="([^"]+)"`, 'g');
@@ -203,6 +198,41 @@ async function resolveEpisodeStream(episodeId, category = 'sub') {
     for (const h of hashes) {
         try {
             const candidateEmbed = Buffer.from(h, 'base64').toString('utf-8');
+            if (/megaplay\.buzz/i.test(candidateEmbed)) {
+                const mpHtml = (await fetchUrl(candidateEmbed, { 'Referer': 'https://hianime.fm/' })).body;
+                const idMatch = mpHtml.match(/data-id="(\d+)"/);
+                if (!idMatch) continue;
+                const srcRaw = (await fetchUrl(`https://megaplay.buzz/stream/getSources?id=${idMatch[1]}`, {
+                    'Referer': candidateEmbed,
+                    'X-Requested-With': 'XMLHttpRequest'
+                })).body;
+                const srcJson = JSON.parse(srcRaw);
+                let fileUrl = srcJson.sources?.[0]?.file || srcJson.sources?.[0]?.url || null;
+                if (!fileUrl && srcJson.enc) {
+                    const key = Buffer.alloc(32);
+                    Buffer.from('i?LMTAx0Q6,:}50U').copy(key, 0, 0, 16);
+                    const iv = Buffer.alloc(16);
+                    Buffer.from("W0;27ToaUpl_P%'c").copy(iv, 0, 0, 16);
+                    let b64 = srcJson.enc.replace(/-/g, '+').replace(/_/g, '/');
+                    while (b64.length % 4) b64 += '=';
+                    const dec = crypto.createDecipheriv('aes-256-cbc', key, iv);
+                    const decObj = JSON.parse(Buffer.concat([dec.update(Buffer.from(b64, 'base64')), dec.final()]).toString('utf8'));
+                    fileUrl = decObj.file;
+                }
+                if (fileUrl) {
+                    embedUrl = 'https://megaplay.buzz/';
+                    streamData = {
+                        src: fileUrl,
+                        intro: srcJson.intro && srcJson.intro.end > srcJson.intro.start ? srcJson.intro : null,
+                        outro: srcJson.outro && srcJson.outro.end > srcJson.outro.start ? srcJson.outro : null,
+                        subtitles: (srcJson.tracks || [])
+                            .filter(t => t.kind === 'captions' && t.file)
+                            .map(t => ({ src: t.file, label: t.label || 'English' }))
+                    };
+                    break;
+                }
+                continue;
+            }
             const embedRes = await fetchUrl(candidateEmbed, { 'Referer': 'https://hianime.fm/' });
             const blobMatch = embedRes.body.match(/window\.__P\s*=\s*"([^"]+)"/);
             if (!blobMatch) continue;
@@ -234,6 +264,8 @@ async function resolveEpisodeStream(episodeId, category = 'sub') {
         referer: embedUrl,
         segments: new Map(),
         subtitles: (streamData.subtitles || []).map(s => ({ url: s.src, lang: s.label || s.lang })),
+        intro: streamData.intro || null,
+        outro: streamData.outro || null,
         hasDub,
         durationSeconds,
         fetchedAt: Date.now()
@@ -253,7 +285,35 @@ async function resolveKaiVolume(map, volumeNumber) {
 
 // Health check
 app.get('/health', (req, res) => {
-    res.json({ status: 'ok', uptime: process.uptime(), providers: ['hianime', 'zoro'] });
+    res.json({ status: 'ok', uptime: process.uptime(), providers: ['hianime', 'animekai', 'zoro'], vpnMode: vpnClient.getVpnConfig().mode });
+});
+
+// VPN status & on-demand start
+app.get('/vpn/status', async (req, res) => {
+    try {
+        res.json(await vpnClient.getVpnStatus());
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/vpn/start', async (req, res) => {
+    try {
+        await vpnClient.ensureVpnStarted('hianime');
+        res.json(await vpnClient.getVpnStatus());
+    } catch (err) {
+        res.status(502).json({ error: err.message });
+    }
+});
+
+// Ensure VPN is started on-demand for all uncertain anime scraping/streaming routes
+app.use('/anime/:provider', async (req, res, next) => {
+    try {
+        await vpnClient.ensureVpnStarted(req.params.provider);
+        next();
+    } catch (err) {
+        res.status(502).json({ error: `VPN startup failed: ${err.message}` });
+    }
 });
 
 // Search
@@ -315,6 +375,8 @@ app.get('/anime/:provider/watch/:episodeId', async (req, res) => {
             ],
             dubUrl: entry.hasDub ? `http://${reqHost}/anime/${provider}/stream/${episodeId}/master.m3u8?category=dub` : null,
             durationSeconds: entry.durationSeconds || null,
+            intro: entry.intro || null,
+            outro: entry.outro || null,
             subtitles: (entry.subtitles || []).map((s, idx) => ({
                 url: `http://${reqHost}/anime/${provider}/stream/${episodeId}/sub_${idx}.vtt?category=${cat}`,
                 lang: s.lang
@@ -483,7 +545,45 @@ app.get('/anime/:provider/stream/:episodeId/variant.m3u8', async (req, res) => {
     }
 });
 
-// Chunk segment streaming proxy (pipes raw video/mp2t to client with Referer)
+function fetchSegmentBuffer(segUrl, referer, retriesLeft = 3) {
+    return new Promise((resolve, reject) => {
+        const u = new URL(segUrl);
+        const client = u.protocol === 'https:' ? https : http;
+        const retryOrFail = (err) => {
+            if (retriesLeft > 0) {
+                const delay = 300 * (4 - retriesLeft);
+                return setTimeout(() => fetchSegmentBuffer(segUrl, referer, retriesLeft - 1).then(resolve, reject), delay);
+            }
+            reject(err);
+        };
+        const upstreamReq = client.get(segUrl, {
+            agent: u.protocol === 'https:' ? httpsAgent : httpAgent,
+            timeout: 15000,
+            headers: { 'Referer': referer, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+        }, (upstreamRes) => {
+            const code = upstreamRes.statusCode || 502;
+            if (code === 408 || code === 429 || code >= 500) {
+                upstreamRes.resume();
+                return retryOrFail(new Error(`Upstream HTTP ${code}`));
+            }
+            const chunks = [];
+            let received = 0;
+            upstreamRes.on('data', (c) => { chunks.push(c); received += c.length; });
+            upstreamRes.on('end', () => {
+                const expected = parseInt(upstreamRes.headers['content-length'] || '0', 10);
+                if (expected > 0 && received < expected) {
+                    return retryOrFail(new Error(`Incomplete segment ${received}/${expected}`));
+                }
+                resolve({ status: code, body: Buffer.concat(chunks) });
+            });
+            upstreamRes.on('error', retryOrFail);
+        });
+        upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('Segment timeout')));
+        upstreamReq.on('error', retryOrFail);
+    });
+}
+
+// Chunk segment streaming proxy (buffers complete segment with retries to prevent truncated TS streams)
 app.get('/anime/:provider/stream/:episodeId/seg_:id.ts', async (req, res) => {
     const { episodeId } = req.params;
     const cat = req.query.category === 'dub' ? 'dub' : 'sub';
@@ -492,40 +592,16 @@ app.get('/anime/:provider/stream/:episodeId/seg_:id.ts', async (req, res) => {
         const id = parseInt(req.params.id, 10);
         const segUrl = entry.segments ? entry.segments.get(id) : null;
         if (!segUrl) return res.status(404).send('Segment not found');
-
-        const u = new URL(segUrl);
-        const client = u.protocol === 'https:' ? https : http;
-        const pipeSegment = (retriesLeft) => {
-            const upstreamReq = client.get(segUrl, {
-                agent: u.protocol === 'https:' ? httpsAgent : httpAgent,
-                timeout: 15000,
-                headers: {
-                    'Referer': entry.referer,
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-                }
-            }, (upstreamRes) => {
-                if (upstreamRes.statusCode >= 500 && retriesLeft > 0 && !res.headersSent) {
-                    upstreamRes.resume();
-                    return setTimeout(() => pipeSegment(retriesLeft - 1), 400);
-                }
-                res.writeHead(upstreamRes.statusCode, {
-                    'Content-Type': 'video/mp2t',
-                    'Access-Control-Allow-Origin': '*',
-                    'Cache-Control': 'public, max-age=3600'
-                });
-                upstreamRes.pipe(res);
-            });
-            upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('Segment timeout')));
-            upstreamReq.on('error', (e) => {
-                if (retriesLeft > 0 && !res.headersSent) {
-                    return setTimeout(() => pipeSegment(retriesLeft - 1), 400);
-                }
-                if (!res.headersSent) res.status(502).send(e.message);
-            });
-        };
-        pipeSegment(1);
+        const { status, body } = await fetchSegmentBuffer(segUrl, entry.referer, 3);
+        res.writeHead(status, {
+            'Content-Type': 'video/mp2t',
+            'Content-Length': body.length,
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=3600'
+        });
+        res.end(body);
     } catch (err) {
-        if (!res.headersSent) res.status(500).send(err.message);
+        if (!res.headersSent) res.status(502).send(err.message);
     }
 });
 

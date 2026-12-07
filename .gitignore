@@ -8,9 +8,6 @@ dist/
 artifacts/
 *.zip
 *.log
-
-# Security: credentials and environment files
-.env
-.env.local
-*.pem
-*.key
+node_modules/
+TestResults/
+.ruff_cache/

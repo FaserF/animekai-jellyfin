@@ -25,6 +25,7 @@ namespace Jellyfin.Plugin.AnimeKai.Controllers;
 [Route("Rezero")]
 public class AnimeController : ControllerBase
 {
+    private static readonly System.Net.Http.HttpClient SharedProxyHttpClient = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly IAnimeSyncService _syncService;
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
     private readonly IRezeroApiClient _rezeroApiClient;
@@ -415,10 +416,12 @@ public class AnimeController : ControllerBase
         string provider,
         string episodeId,
         [FromQuery] string? category = null,
+        [FromQuery] string? ytDub = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(episodeId) ||
-            provider.Contains("..", StringComparison.Ordinal) || episodeId.Contains("..", StringComparison.Ordinal))
+            provider.Contains("..", StringComparison.Ordinal) || episodeId.Contains("..", StringComparison.Ordinal) ||
+            (!string.IsNullOrWhiteSpace(ytDub) && (ytDub.Contains("..", StringComparison.Ordinal) || ytDub.Contains('/', StringComparison.Ordinal))))
         {
             return BadRequest();
         }
@@ -428,21 +431,49 @@ public class AnimeController : ControllerBase
             ? defaultCat
             : (string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub");
         var consumetUrl = string.IsNullOrWhiteSpace(Config.ConsumetApiUrl) ? "http://consumet-proxy:3000" : Config.ConsumetApiUrl!;
+        var ytBase = string.IsNullOrWhiteSpace(Config.YouTubePluginBaseUrl) ? "http://127.0.0.1:8096" : Config.YouTubePluginBaseUrl.Trim().TrimEnd('/');
+        var ytDubAudioUrl = !string.IsNullOrWhiteSpace(ytDub)
+            ? $"{ytBase}/api/youtubePlugin/stream/{Uri.EscapeDataString(ytDub)}/audio.m4a"
+            : null;
         Response.Headers["Access-Control-Allow-Origin"] = "*";
         Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
         Response.Headers["Pragma"] = "no-cache";
         Response.Headers["X-Accel-Buffering"] = "no";
 
-        var cachePath = MkvRemuxHelper.GetConsumetCachePath(provider, episodeId, cat);
+        var cachePath = MkvRemuxHelper.GetConsumetCachePath(provider, episodeId, cat, ytDub);
         if (System.IO.File.Exists(cachePath))
         {
-            return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
+            if (await MkvDualAudioHelper.ValidateMkvVideoDurationAsync(cachePath, null, _logger, cancellationToken).ConfigureAwait(false))
+            {
+                if (Config.EnableNextEpisodePrefetch)
+                {
+                    MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
+                }
+
+                return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
+            }
+
+            try { System.IO.File.Delete(cachePath); } catch (IOException) { /* busy */ }
         }
 
-        var remuxTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None);
+        var remuxTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl);
+        if (Config.EnableNextEpisodePrefetch)
+        {
+            _ = remuxTask.ContinueWith(
+                t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrWhiteSpace(t.Result))
+                    {
+                        MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
         try
         {
-            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(8), cancellationToken)).ConfigureAwait(false);
+            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(12), cancellationToken)).ConfigureAwait(false);
             if (completed == remuxTask)
             {
                 var readyPath = await remuxTask.ConfigureAwait(false);
@@ -465,7 +496,7 @@ public class AnimeController : ControllerBase
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";
-        await MkvRemuxHelper.StreamConsumetLiveMkvAsync(consumetUrl, provider, episodeId, cat, Response.Body, _logger, cancellationToken).ConfigureAwait(false);
+        await MkvRemuxHelper.StreamConsumetLiveMkvAsync(consumetUrl, provider, episodeId, cat, Response.Body, _logger, cancellationToken, ytDubAudioUrl).ConfigureAwait(false);
         return new EmptyResult();
     }
 
@@ -483,8 +514,7 @@ public class AnimeController : ControllerBase
             return BadRequest();
         }
 
-        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        using var resp = await http.GetAsync(uri, cancellationToken).ConfigureAwait(false);
+        using var resp = await SharedProxyHttpClient.GetAsync(uri, cancellationToken).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
             return StatusCode((int)resp.StatusCode);

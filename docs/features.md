@@ -1,0 +1,64 @@
+# Advanced Features & REST API
+
+---
+
+## 1. Universal Inline `Season 00` Specials & Companion Movies Linker
+
+`AnimeInlineSpecialsLinker` automatically places `Season 00` specials and companion anime movies chronologically inside their parent TV series seasons (just like *That Time I Got Reincarnated as a Slime* or *Rascal Does Not Dream*):
+
+- **Chronological Placement:** Compares each special's `<aired>` date (or `<year>`) against regular episodes (`Season 01+`) and writes Jellyfin's native `<airsbefore_season>` + `<airsbefore_episode>` or `<airsafter_season>` tags.
+- **Invalid Tag Repair & Fallback:** Automatically strips invalid `0` tags (such as `<airsbefore_season>0</airsbefore_season>`) and falls back to `<airsafter_season>{maxSeason}</airsafter_season>` when air dates are unavailable.
+- **Companion Movie Linking:** Detects movies in `animekai/movies` whose title matches a parent TV series and links them into the series' `Season 00` as `.strm` + `.nfo` with inline placement.
+- **Requirement in Jellyfin:** Enable **Dashboard → Libraries → Display → Display specials within seasons they aired in** (`DisplaySpecialsWithinSeasons = true`).
+
+---
+
+## 2. Intro / Outro / Recap Segments & Timeline Chapters
+
+`AnimeMediaSegmentProvider` integrates directly with Jellyfin's native `IMediaSegmentProvider` and `IChapterRepository`:
+
+- **Universal Episode Coverage:** Supports both `.strm` episodes and local/cloud `.mkv`/`.mp4` episodes.
+- **3-Tier Resolution:**
+  1. Local `.nfo` `<intro>` / `<outro>` markers (e.g. *Re:Zero - The Perfect Run*).
+  2. **AniSkip v2 API** (`op`, `ed`, `mixed-op`, `mixed-ed`, `recap`) using `Series.ProviderIds` (`Mal`/`MyAnimeList`) or scored AniList lookup, with built-in `429` rate-limit backoff.
+  3. **Consumet / MegaPlay Fallback** on `.strm` files whenever either `Intro` or `Outro` is still missing.
+- **Automatic Timeline Chapters:** Generates `Prologue`, `Opening / Intro`, `Episode`, `Recap`, and `Ending / Outro` chapters for `.strm` files and for `.mkv`/`.mp4` files that lack embedded chapters (never overwriting existing MKV chapters).
+
+---
+
+## 3. Multi-Source Metadata Enrichment & Anti-Poisoning
+
+- **Scored AniList Search:** Queries AniList `Page` results and scores candidates by title similarity and format (`TV` vs `MOVIE`), populating `<year>`, `<runtime>`, `<plot>`, and external IDs.
+- **TVMaze & Jikan Fallback:** Automatically fills missing episode titles and plots when Consumet/HiAnime only returns generic placeholders (`Episode 1`, `"Streamed via..."`).
+- **Poisoned ID Guard:** Drops crowdsourced `ani.zip` `themoviedb_id` values on TV series when authoritative `tvdbId` + `imdbId` are already present, preventing mismatched TMDB entries.
+- **Duplicate & Real-File Protection:** Never creates a `.strm` if a real `.mkv`/`.mp4` already exists for the same `SxxEyy`, and automatically cleans duplicate episode files.
+
+---
+
+## 4. Cloud / Rclone → `.strm` Migration
+
+Reclaim storage on `rclone` or remote mounts by migrating eligible anime series and movies to verified AnimeKai `.strm` pointers:
+
+- **Dry-Run (`POST /AnimeKai/Migration/DryRun`):** Scans a source root, compares resolution and audio languages against AnimeKai, flags `2160p`/`4K`, `Remux`, lossless audio (`DTS-HD`, `TrueHD`, `FLAC`), or German/English dub advantages as `WarnBetterQuality` (skipped by default), and returns a `PlanId` with zero filesystem changes.
+- **Report (`GET /AnimeKai/Migration/Report/{planId}`):** Inspect the generated migration plan.
+- **Confirmed Execution (`POST /AnimeKai/Migration/Execute`):** Requires `planId` and `confirmDelete: true` (plus optional `overrideKeys`). Verifies stream reachability on `consumet-proxy` before deleting any source file.
+
+---
+
+## 5. REST API Reference
+
+All endpoints under `/AnimeKai/*` (with legacy `/Rezero/*` compatibility):
+
+| Method & Path | Description |
+|---|---|
+| `GET /AnimeKai/Status` | Overall plugin health, active providers, and synced episode counts. |
+| `GET /AnimeKai/Providers` | Registered stream providers and their current state. |
+| `POST /AnimeKai/Sync?provider=...` | Triggers immediate synchronization (all providers or a specific ID). |
+| `GET /AnimeKai/Updates` | Live upstream changelogs. |
+| `GET /AnimeKai/Discover?query=...` | Anime discovery/search via Seerr or Jikan v4 fallback. |
+| `POST /AnimeKai/Request` | Submits an anime request (returns `Syncing` immediately; fulfills in background). |
+| `GET /AnimeKai/Requests` | Lists tracked user requests and their current status. |
+| `GET /AnimeKai/Newznab` | Newznab XML/JSON indexer endpoint for Prowlarr/Sonarr/Radarr. |
+| `GET /AnimeKai/Sabnzbd/api` | SABnzbd emulation API for Sonarr/Radarr. |
+| `GET /AnimeKai/Vpn/Status` / `POST /AnimeKai/Vpn/Start` | VPN proxy status and on-demand wake. |
+| `POST /AnimeKai/Migration/{DryRun,Execute}` | Cloud/Rclone to `.strm` migration workflow. |

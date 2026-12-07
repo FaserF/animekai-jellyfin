@@ -15,105 +15,6 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 
 /// <summary>
-/// Model for Consumet anime info response.
-/// </summary>
-public class ConsumetAnimeInfo
-{
-    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
-    [JsonPropertyName("type")] public string? Type { get; set; }
-    [JsonPropertyName("title")] public object? Title { get; set; }
-    [JsonPropertyName("description")] public string? Description { get; set; }
-    [JsonPropertyName("image")] public string? Image { get; set; }
-    [JsonPropertyName("cover")] public string? Cover { get; set; }
-    [JsonPropertyName("genres")] public List<string>? Genres { get; set; }
-    [JsonPropertyName("totalEpisodes")] public int TotalEpisodes { get; set; }
-    [JsonPropertyName("episodes")] public List<ConsumetEpisode>? Episodes { get; set; }
-
-    public string GetPrimaryTitle()
-    {
-        if (Title is JsonElement el)
-        {
-            if (el.ValueKind == JsonValueKind.String) return el.GetString() ?? Id;
-            if (el.ValueKind == JsonValueKind.Object)
-            {
-                if (el.TryGetProperty("english", out var eng) && eng.GetString() is { Length: > 0 } sEng) return sEng;
-                if (el.TryGetProperty("romaji", out var rom) && rom.GetString() is { Length: > 0 } sRom) return sRom;
-                if (el.TryGetProperty("native", out var nat) && nat.GetString() is { Length: > 0 } sNat) return sNat;
-            }
-        }
-        return Title?.ToString() ?? Id;
-    }
-}
-
-/// <summary>
-/// Model for Consumet episode item.
-/// </summary>
-public class ConsumetEpisode
-{
-    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
-    [JsonPropertyName("number")] public int Number { get; set; }
-    [JsonPropertyName("title")] public string? Title { get; set; }
-    [JsonPropertyName("description")] public string? Description { get; set; }
-    [JsonPropertyName("image")] public string? Image { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet episode watch stream response.
-/// </summary>
-public class ConsumetWatchResponse
-{
-    [JsonPropertyName("sources")] public List<ConsumetVideoSource>? Sources { get; set; }
-    [JsonPropertyName("dubUrl")] public string? DubUrl { get; set; }
-    [JsonPropertyName("durationSeconds")] public int? DurationSeconds { get; set; }
-    [JsonPropertyName("subtitles")] public List<ConsumetSubtitle>? Subtitles { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet video source.
-/// </summary>
-public class ConsumetVideoSource
-{
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("isM3U8")] public bool IsM3U8 { get; set; }
-    [JsonPropertyName("quality")] public string? Quality { get; set; }
-}
-
-/// <summary>
-/// Model for Consumet subtitle track.
-/// </summary>
-public class ConsumetSubtitle
-{
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("lang")] public string Lang { get; set; } = "English";
-}
-
-internal sealed record EnrichedEpisodeMeta(
-    string? Title,
-    string? Overview,
-    string? AirDate,
-    string? ImageUrl,
-    double? Rating);
-
-internal sealed record EnrichedSeriesMeta(
-    string Title,
-    string? OriginalTitle,
-    string Plot,
-    string? Studio,
-    double? Rating,
-    IReadOnlyList<string> Genres,
-    string? PosterUrl,
-    string? BannerUrl,
-    string? ImdbId,
-    string? TmdbId,
-    string? TvdbId,
-    IReadOnlyDictionary<int, EnrichedEpisodeMeta> Episodes,
-    bool IsMovie = false,
-    string? Format = null,
-    string? ParentSeriesTitle = null,
-    int? SequelNumber = null,
-    int? MalId = null);
-
-/// <summary>
 /// Enriches Consumet anime series and episodes with AniList + ani.zip metadata
 /// (titles, plots, IMDb/TMDB/TVDB IDs, ratings, air dates, posters, and banners).
 /// </summary>
@@ -121,23 +22,27 @@ internal static class ConsumetMetadataEnricher
 {
     private const string AniListQuery = """
         query ($search: String) {
-          Media(search: $search, type: ANIME) {
-            id
-            idMal
-            format
-            title { english romaji native }
-            description(asHtml: false)
-            averageScore
-            genres
-            coverImage { extraLarge large }
-            bannerImage
-            studios(isMain: true) { nodes { name } }
-            relations {
-              edges {
-                relationType
-                node {
-                  format
-                  title { english romaji }
+          Page(page: 1, perPage: 10) {
+            media(search: $search, type: ANIME) {
+              id
+              idMal
+              format
+              duration
+              startDate { year }
+              title { english romaji native }
+              description(asHtml: false)
+              averageScore
+              genres
+              coverImage { extraLarge large }
+              bannerImage
+              studios(isMain: true) { nodes { name } }
+              relations {
+                edges {
+                  relationType
+                  node {
+                    format
+                    title { english romaji }
+                  }
                 }
               }
             }
@@ -214,18 +119,30 @@ internal static class ConsumetMetadataEnricher
         }
     }
 
-    internal static async Task<EnrichedSeriesMeta?> FetchAsync(
+    internal static Task<EnrichedSeriesMeta?> FetchAsync(
         HttpClient httpClient,
         string searchTitle,
         ILogger logger,
         CancellationToken cancellationToken)
+        => FetchAsync(httpClient, searchTitle, logger, cancellationToken, expectMovie: false, targetSeason: 1, nfoHints: null);
+
+    internal static async Task<EnrichedSeriesMeta?> FetchAsync(
+        HttpClient httpClient,
+        string searchTitle,
+        ILogger logger,
+        CancellationToken cancellationToken,
+        bool expectMovie,
+        int targetSeason = 1,
+        ExistingNfoHints? nfoHints = null)
     {
         if (string.IsNullOrWhiteSpace(searchTitle))
         {
             return null;
         }
 
-        var cacheKey = searchTitle.Trim();
+        var (cleanTitle, preferredYear) = ConsumetEpisodeFallbackEnricher.SplitYearFromTitle(searchTitle);
+        preferredYear ??= nfoHints?.Year;
+        var cacheKey = $"{cleanTitle}|m={expectMovie}|s={targetSeason}|y={preferredYear}";
         if (SeriesCache.TryGetValue(cacheKey, out var cachedSeries) && (DateTime.UtcNow - cachedSeries.FetchedUtc).TotalHours < 12)
         {
             return cachedSeries.Meta;
@@ -233,31 +150,56 @@ internal static class ConsumetMetadataEnricher
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, "https://graphql.anilist.co")
+            var selectedMedia = await QueryBestAniListMediaAsync(httpClient, cleanTitle, preferredYear, expectMovie, cancellationToken).ConfigureAwait(false);
+            if (!selectedMedia.HasValue)
             {
-                Content = new StringContent(
-                    JsonSerializer.Serialize(new { query = AniListQuery, variables = new { search = searchTitle } }),
-                    Encoding.UTF8,
-                    "application/json")
-            };
-            req.Headers.TryAddWithoutValidation("User-Agent", "AnimeKai-Jellyfin/1.0");
+                var alt = expectMovie
+                    ? ConsumetEpisodeFallbackEnricher.StripMovieNumberNoise(cleanTitle)
+                    : ConsumetEpisodeFallbackEnricher.StripArcNoise(cleanTitle);
+                if (!string.Equals(alt, cleanTitle, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(alt))
+                {
+                    selectedMedia = await QueryBestAniListMediaAsync(httpClient, alt, preferredYear, expectMovie, cancellationToken).ConfigureAwait(false);
+                }
+            }
 
-            using var alResp = await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            if (!alResp.IsSuccessStatusCode)
+            if (!selectedMedia.HasValue)
             {
+                if (!expectMovie)
+                {
+                    var fallbackEps = new Dictionary<int, EnrichedEpisodeMeta>();
+                    await ConsumetEpisodeFallbackEnricher.EnrichMissingEpisodesAsync(
+                        httpClient, fallbackEps, targetSeason, cleanTitle, nfoHints, nfoHints?.TvdbId, nfoHints?.ImdbId, null, logger, cancellationToken).ConfigureAwait(false);
+                    if (fallbackEps.Count > 0)
+                    {
+                        var fbResult = new EnrichedSeriesMeta(
+                            nfoHints?.Title ?? cleanTitle,
+                            null,
+                            string.Empty,
+                            null,
+                            null,
+                            Array.Empty<string>(),
+                            null,
+                            null,
+                            nfoHints?.ImdbId,
+                            nfoHints?.TmdbId,
+                            nfoHints?.TvdbId,
+                            fallbackEps,
+                            false);
+                        SeriesCache[cacheKey] = (DateTime.UtcNow, fbResult);
+                        return fbResult;
+                    }
+                }
+
                 return null;
             }
 
-            using var alDoc = JsonDocument.Parse(await alResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-            if (!alDoc.RootElement.TryGetProperty("data", out var dataEl) ||
-                !dataEl.TryGetProperty("Media", out var mediaEl) ||
-                mediaEl.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
+            var mediaEl = selectedMedia.Value;
 
             var alId = mediaEl.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out var idVal) ? idVal : 0;
             int? malId = mediaEl.TryGetProperty("idMal", out var malEl) && malEl.TryGetInt32(out var malVal) && malVal > 0 ? malVal : null;
+            int? runtimeMinutes = mediaEl.TryGetProperty("duration", out var durEl) && durEl.TryGetInt32(out var durVal) && durVal > 0 ? durVal : null;
+            int? releaseYear = mediaEl.TryGetProperty("startDate", out var sdEl) && sdEl.ValueKind == JsonValueKind.Object &&
+                               sdEl.TryGetProperty("year", out var yrEl) && yrEl.TryGetInt32(out var yrVal) && yrVal > 1900 ? yrVal : null;
             var alFormat = GetStr(mediaEl, "format");
             var isMovie = string.Equals(alFormat, "MOVIE", StringComparison.OrdinalIgnoreCase);
 
@@ -340,6 +282,42 @@ internal static class ConsumetMetadataEnricher
                 bannerUrl ??= zipBanner;
             }
 
+            imdbId ??= nfoHints?.ImdbId;
+            tmdbId ??= nfoHints?.TmdbId;
+            tvdbId ??= nfoHints?.TvdbId;
+
+            // ani.zip's crowdsourced themoviedb_id can occasionally map to an unrelated show (e.g. 248947 -> Jazz for Two);
+            // for TV series, prefer TVDB + IMDb when both are available unless tmdbId came from an existing NFO.
+            if (!isMovie && !expectMovie && !string.IsNullOrWhiteSpace(tvdbId) && !string.IsNullOrWhiteSpace(imdbId) &&
+                string.IsNullOrWhiteSpace(nfoHints?.TmdbId))
+            {
+                tmdbId = null;
+            }
+
+            if (string.IsNullOrWhiteSpace(plot) && malId is > 0)
+            {
+                var jikanPlot = await ConsumetEpisodeFallbackEnricher.TryFetchJikanSynopsisAsync(httpClient, malId.Value, logger, cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(jikanPlot))
+                {
+                    plot = CleanDescription(jikanPlot);
+                }
+            }
+
+            if (!isMovie && !expectMovie)
+            {
+                await ConsumetEpisodeFallbackEnricher.EnrichMissingEpisodesAsync(
+                    httpClient,
+                    episodes,
+                    targetSeason > 1 ? targetSeason : (aniZipSeason ?? 1),
+                    title ?? cleanTitle,
+                    nfoHints,
+                    tvdbId,
+                    imdbId,
+                    malId,
+                    logger,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             var result = new EnrichedSeriesMeta(
                 title!,
                 romajiTitle,
@@ -357,7 +335,9 @@ internal static class ConsumetMetadataEnricher
                 alFormat,
                 parentTitle,
                 aniZipSeason,
-                malId);
+                malId,
+                releaseYear,
+                runtimeMinutes);
             SeriesCache[cacheKey] = (DateTime.UtcNow, result);
             return result;
         }
@@ -505,13 +485,18 @@ internal static class ConsumetMetadataEnricher
     internal static async Task WriteMultiVersionStrmAsync(string dir, string baseName, string baseStreamUrl, bool hasDub, CancellationToken ct)
     {
         var single = Path.Combine(dir, $"{baseName}.strm");
-        if (!hasDub)
+        var cleanBase = Regex.Replace(baseStreamUrl, @"[?&]category=(?:sub|dub)$", string.Empty, RegexOptions.IgnoreCase);
+        var splitMulti = hasDub && (Plugin.Instance?.Configuration?.EnableMultiVersionFiles == true);
+        if (!splitMulti)
         {
-            await Jellyfin.Plugin.AnimeKai.Services.AnimeStorageLinker.WriteIfChangedAsync(single, baseStreamUrl, ct).ConfigureAwait(false);
+            await Jellyfin.Plugin.AnimeKai.Services.AnimeStorageLinker.WriteIfChangedAsync(single, cleanBase, ct).ConfigureAwait(false);
+            var oldDub = Path.Combine(dir, $"{baseName} - [English (Dub)].strm");
+            var oldSub = Path.Combine(dir, $"{baseName} - [Japanese (Sub)].strm");
+            if (File.Exists(oldDub)) File.Delete(oldDub);
+            if (File.Exists(oldSub)) File.Delete(oldSub);
             return;
         }
 
-        var cleanBase = Regex.Replace(baseStreamUrl, @"[?&]category=(?:sub|dub)$", string.Empty, RegexOptions.IgnoreCase);
         var sep = cleanBase.Contains('?', StringComparison.Ordinal) ? "&" : "?";
         var dubFile = Path.Combine(dir, $"{baseName} - [English (Dub)].strm");
         var subFile = Path.Combine(dir, $"{baseName} - [Japanese (Sub)].strm");
@@ -556,6 +541,40 @@ internal static class ConsumetMetadataEnricher
         return Regex.Replace(raw, "<[^>]+>", string.Empty)
             .Replace("(Source: AniList)", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Trim();
+    }
+
+    private static async Task<JsonElement?> QueryBestAniListMediaAsync(
+        HttpClient httpClient,
+        string search,
+        int? preferredYear,
+        bool expectMovie,
+        CancellationToken cancellationToken)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "https://graphql.anilist.co")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new { query = AniListQuery, variables = new { search } }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        req.Headers.TryAddWithoutValidation("User-Agent", "AnimeKai-Jellyfin/1.0");
+
+        using var alResp = await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+        if (!alResp.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        using var alDoc = JsonDocument.Parse(await alResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        if (!alDoc.RootElement.TryGetProperty("data", out var dataEl) ||
+            !dataEl.TryGetProperty("Page", out var pageEl) ||
+            !pageEl.TryGetProperty("media", out var mediaArray) ||
+            mediaArray.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        return ConsumetEpisodeFallbackEnricher.SelectBestAniListCandidate(mediaArray, search, preferredYear, expectMovie);
     }
 
     private static string? GetStr(JsonElement el, string prop) =>

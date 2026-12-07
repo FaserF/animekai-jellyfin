@@ -136,6 +136,7 @@ public class AnimeSyncService : IAnimeSyncService
             Plugin.Instance.SaveConfiguration();
         }
 
+        await AnimeInlineSpecialsLinker.SyncAllInlineSpecialsAndMoviesAsync(storageRoot, tvRoots, _logger, cancellationToken).ConfigureAwait(false);
         await AnimeKaiNfoReader.SyncNfoMetadataToLibraryAsync(_libraryManager, storageRoot, _logger, cancellationToken).ConfigureAwait(false);
 
         if (_mediaSourceManager != null)
@@ -180,6 +181,13 @@ public class AnimeSyncService : IAnimeSyncService
                 {
                     if (animeSegProvider != null)
                     {
+                        var libOpts = _libraryManager.GetLibraryOptions(ep);
+                        var existingSegs = await _mediaSegmentManager.GetSegmentsAsync(ep, null, libOpts, false).ConfigureAwait(false);
+                        if (existingSegs.Any())
+                        {
+                            return;
+                        }
+
                         var segs = await animeSegProvider.GetMediaSegments(
                             new MediaSegmentGenerationRequest
                             {

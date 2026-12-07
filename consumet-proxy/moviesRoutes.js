@@ -1,6 +1,7 @@
 const express = require('express');
 const { MOVIES, META } = require('@consumet/extensions');
 const { httpsAgent, assertSafeHttpsUrl, fetchHttpsUrl, signStreamPath } = require('./security');
+const vpnClient = require('./vpnClient');
 const fmhyRegistry = require('./fmhyExtractors');
 
 const DEFAULT_MOVIE_PROVIDERS = ['flixhq', 'sflix', 'himovies', 'goku', 'dramacool'];
@@ -9,14 +10,20 @@ const movieInfoCache = new Map();
 const movieTrendingCache = new Map();
 
 function createProviderInstance(name) {
+    let inst = null;
     switch ((name || 'flixhq').toLowerCase()) {
-        case 'flixhq': return new MOVIES.FlixHQ();
-        case 'sflix': return new MOVIES.SFlix();
-        case 'himovies': return new MOVIES.HiMovies();
-        case 'goku': return new MOVIES.Goku();
-        case 'dramacool': return new MOVIES.DramaCool();
+        case 'flixhq': inst = new MOVIES.FlixHQ(); break;
+        case 'sflix': inst = new MOVIES.SFlix(); break;
+        case 'himovies': inst = new MOVIES.HiMovies(); break;
+        case 'goku': inst = new MOVIES.Goku(); break;
+        case 'dramacool': inst = new MOVIES.DramaCool(); break;
         default: return null;
     }
+    const agent = vpnClient.getHttpsAgent(name);
+    if (agent && inst.client && inst.client.defaults) {
+        inst.client.defaults.httpsAgent = agent;
+    }
+    return inst;
 }
 
 function getEnabledProviders(queryProvider) {
@@ -39,6 +46,7 @@ function normalizeSearchResults(results, providerName) {
 }
 
 async function resolveMovieEpisodeStream(providerName, episodeId, mediaId) {
+    await vpnClient.ensureVpnStarted(providerName);
     const cacheKey = `${providerName}:${mediaId || ''}:${episodeId}`;
     const cached = movieStreamCache.get(cacheKey);
     if (cached && Date.now() - cached.fetchedAt < 4 * 3600 * 1000) {
@@ -150,6 +158,15 @@ async function searchCinemeta(query) {
 
 function createMoviesRouter(port) {
     const router = express.Router();
+    router.use(async (req, res, next) => {
+        try {
+            const p = String(req.query.provider || 'flixhq').split(',')[0].trim();
+            await vpnClient.ensureVpnStarted(p);
+            next();
+        } catch (err) {
+            res.status(502).json({ error: `VPN startup failed: ${err.message}` });
+        }
+    });
 
     router.get('/search', async (req, res) => {
         const q = String(req.query.q || '').trim();
@@ -324,7 +341,7 @@ function createMoviesRouter(port) {
         const mediaId = String(req.query.mediaId || '').trim();
         try {
             const entry = await resolveMovieEpisodeStream(provider, episodeId, mediaId);
-            const resp = await fetchHttpsUrl(entry.masterUrl, { Referer: entry.referer });
+            const resp = await fetchHttpsUrl(entry.masterUrl, { Referer: entry.referer }, 5, provider);
             const reqHost = req.get('host') || `127.0.0.1:${port}`;
             const rewritten = rewriteMoviePlaylist(resp.body, entry.masterUrl, provider, episodeId, mediaId, reqHost, entry);
             res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
@@ -343,7 +360,7 @@ function createMoviesRouter(port) {
 
         try {
             const entry = await resolveMovieEpisodeStream(provider, episodeId, mediaId);
-            const resp = await fetchHttpsUrl(variantUrl, { Referer: entry.referer });
+            const resp = await fetchHttpsUrl(variantUrl, { Referer: entry.referer }, 5, provider);
             const reqHost = req.get('host') || `127.0.0.1:${port}`;
             const rewritten = rewriteMoviePlaylist(resp.body, variantUrl, provider, episodeId, mediaId, reqHost, entry);
             res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
@@ -388,7 +405,7 @@ function createMoviesRouter(port) {
             const entry = await resolveMovieEpisodeStream(provider, episodeId, mediaId);
             const sub = (entry.subtitles || [])[parseInt(idx, 10)];
             if (!sub || !sub.url) return res.status(404).send('Subtitle not found');
-            const resp = await fetchHttpsUrl(sub.url, { Referer: entry.referer });
+            const resp = await fetchHttpsUrl(sub.url, { Referer: entry.referer }, 5, provider);
             res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
             res.setHeader('Access-Control-Allow-Origin', '*');
             res.setHeader('Cache-Control', 'public, max-age=3600');

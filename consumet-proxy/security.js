@@ -92,11 +92,13 @@ function assertSafeHttpsUrl(rawUrl, allowLocalHttp = false) {
 /**
  * Performs an HTTPS-only GET request with encrypted DoH DNS fallback and redirect following.
  */
-function fetchHttpsUrl(targetUrl, headers = {}, redirectsLeft = 5) {
+function fetchHttpsUrl(targetUrl, headers = {}, redirectsLeft = 5, provider = null) {
     const u = assertSafeHttpsUrl(targetUrl);
+    const vpnClient = require('./vpnClient');
+    const agent = (provider ? vpnClient.getHttpsAgent(provider) : null) || httpsAgent;
     return new Promise((resolve, reject) => {
         const req = https.get(u.toString(), {
-            agent: httpsAgent,
+            agent,
             timeout: 15000,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -106,7 +108,7 @@ function fetchHttpsUrl(targetUrl, headers = {}, redirectsLeft = 5) {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 if (redirectsLeft <= 0) return reject(new Error('Too many redirects'));
                 const nextUrl = new URL(res.headers.location, targetUrl).toString();
-                return resolve(fetchHttpsUrl(nextUrl, headers, redirectsLeft - 1));
+                return resolve(fetchHttpsUrl(nextUrl, headers, redirectsLeft - 1, provider));
             }
             const data = [];
             res.on('data', (chunk) => data.push(chunk));

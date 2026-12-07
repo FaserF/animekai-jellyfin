@@ -19,14 +19,55 @@ namespace Jellyfin.Plugin.AnimeKai.Services;
 internal static class MkvRemuxHelper
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RemuxLocks = new();
-    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, string? AltAudioUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx, List<(string LangCode, string Title)> AudioTracks)> InputCache = new();
+    private static readonly ConcurrentDictionary<string, DateTime> RecentLiveStreams = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, string StreamUrl, string? AltAudioUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx, List<(string LangCode, string Title)> AudioTracks, string EffectiveCat)> InputCache = new();
 
-    internal static string GetConsumetCachePath(string provider, string episodeId, string category = "sub")
+    internal static void MarkLiveStreamed(string provider, string episodeId, string category)
+    {
+        var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
+        var now = DateTime.UtcNow;
+        RecentLiveStreams[$"{provider}|{episodeId}|{cat}"] = now;
+        RecentLiveStreams[$"{provider}|{episodeId}"] = now;
+    }
+
+    internal static bool WasLiveStreamedRecently(string? mediaPath, string? itemPath)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var kvp in RecentLiveStreams)
+        {
+            if (now - kvp.Value > TimeSpan.FromHours(3))
+            {
+                RecentLiveStreams.TryRemove(kvp.Key, out _);
+            }
+        }
+
+        var text = $"{mediaPath} {itemPath}";
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        foreach (var kvp in RecentLiveStreams)
+        {
+            var parts = kvp.Key.Split('|');
+            if (parts.Length >= 2 &&
+                text.Contains(parts[0], StringComparison.OrdinalIgnoreCase) &&
+                text.Contains(parts[1], StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static string GetConsumetCachePath(string provider, string episodeId, string category = "sub", string? ytDubId = null)
     {
         const string cacheDir = "/tmp/animekai-consumet-cache";
         var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
         var suffix = cat == "dub" ? "_dub" : string.Empty;
-        var safeKey = $"{provider}_{episodeId}{suffix}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        var ytSuffix = !string.IsNullOrWhiteSpace(ytDubId) ? $"_yt_{ytDubId}" : string.Empty;
+        var safeKey = $"{provider}_{episodeId}{suffix}{ytSuffix}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
         return Path.Combine(cacheDir, $"{safeKey}.mkv");
     }
 
@@ -37,7 +78,8 @@ internal static class MkvRemuxHelper
         string category,
         Stream outputStream,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? ytDubAudioUrl = null)
     {
         var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
         for (var attempt = 0; attempt < 2; attempt++)
@@ -48,8 +90,10 @@ internal static class MkvRemuxHelper
                 return;
             }
 
-            var (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks) = resolved.Value;
-            var psi = BuildFfmpegProcessStartInfo(streamUrl, altAudioUrl, cat, subs, bestVideoIdx, audioTracks, "pipe:1", isPipe: true);
+            var (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat) = resolved.Value;
+            var isYtDub = !string.IsNullOrWhiteSpace(ytDubAudioUrl);
+            var finalAltAudio = isYtDub ? ytDubAudioUrl : altAudioUrl;
+            var psi = BuildFfmpegProcessStartInfo(streamUrl, finalAltAudio, effectiveCat, subs, bestVideoIdx, audioTracks, "pipe:1", isPipe: true, isYtDub: isYtDub);
             using var proc = Process.Start(psi);
             if (proc == null)
             {
@@ -91,10 +135,8 @@ internal static class MkvRemuxHelper
                     return;
                 }
 
-                var firstChunk = durationSeconds is > 0
-                    ? InjectMatroskaDuration(headBuf.AsSpan(0, headRead), durationSeconds.Value * 1000.0)
-                    : headBuf.AsSpan(0, headRead).ToArray();
-                await outputStream.WriteAsync(firstChunk, cancellationToken).ConfigureAwait(false);
+                MarkLiveStreamed(provider, episodeId, cat);
+                await outputStream.WriteAsync(headBuf.AsMemory(0, headRead), cancellationToken).ConfigureAwait(false);
                 await proc.StandardOutput.BaseStream.CopyToAsync(outputStream, 65536, cancellationToken).ConfigureAwait(false);
                 await outputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
@@ -133,20 +175,28 @@ internal static class MkvRemuxHelper
         string episodeId,
         string category,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? ytDubId = null,
+        string? ytDubAudioUrl = null)
     {
         const string cacheDir = "/tmp/animekai-consumet-cache";
-        const int maxFiles = 5;
+        const int maxFiles = 8;
         Directory.CreateDirectory(cacheDir);
 
         var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
         var suffix = cat == "dub" ? "_dub" : string.Empty;
-        var safeKey = $"{provider}_{episodeId}{suffix}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        var ytSuffix = !string.IsNullOrWhiteSpace(ytDubId) ? $"_yt_{ytDubId}" : string.Empty;
+        var safeKey = $"{provider}_{episodeId}{suffix}{ytSuffix}".Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
         var cachePath = Path.Combine(cacheDir, $"{safeKey}.mkv");
         if (File.Exists(cachePath))
         {
-            MkvDualAudioHelper.Touch(cachePath);
-            return cachePath;
+            if (await MkvDualAudioHelper.ValidateMkvVideoDurationAsync(cachePath, null, logger, cancellationToken).ConfigureAwait(false))
+            {
+                MkvDualAudioHelper.Touch(cachePath);
+                return cachePath;
+            }
+
+            try { File.Delete(cachePath); } catch (IOException) { /* busy */ }
         }
 
         var gate = RemuxLocks.GetOrAdd($"c_{safeKey}", _ => new SemaphoreSlim(1, 1));
@@ -155,45 +205,67 @@ internal static class MkvRemuxHelper
         {
             if (File.Exists(cachePath))
             {
+                if (await MkvDualAudioHelper.ValidateMkvVideoDurationAsync(cachePath, null, logger, cancellationToken).ConfigureAwait(false))
+                {
+                    MkvDualAudioHelper.Touch(cachePath);
+                    return cachePath;
+                }
+
+                try { File.Delete(cachePath); } catch (IOException) { /* busy */ }
+            }
+
+            MkvDualAudioHelper.PruneCache(cacheDir, maxFiles);
+            var partPath = $"{cachePath}.part";
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
+                if (resolved == null)
+                {
+                    return null;
+                }
+
+                var (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat) = resolved.Value;
+                var isYtDub = !string.IsNullOrWhiteSpace(ytDubAudioUrl);
+                var finalAltAudio = isYtDub ? ytDubAudioUrl : altAudioUrl;
+                var psi = BuildFfmpegProcessStartInfo(streamUrl, finalAltAudio, effectiveCat, subs, bestVideoIdx, audioTracks, partPath, isYtDub: isYtDub);
+
+                using var proc = Process.Start(psi);
+                if (proc == null)
+                {
+                    return null;
+                }
+
+                var stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);
+                await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                var stderr = await stderrTask.ConfigureAwait(false);
+
+                var validMkv = proc.ExitCode == 0 && File.Exists(partPath) &&
+                    await MkvDualAudioHelper.ValidateMkvVideoDurationAsync(partPath, durationSeconds, logger, cancellationToken).ConfigureAwait(false);
+
+                if (!validMkv)
+                {
+                    logger.LogWarning("Consumet MKV remux incomplete/failed ({ExitCode}, attempt {Attempt}) for {Provider}/{Ep}: {Err}", proc.ExitCode, attempt + 1, provider, episodeId, stderr);
+                    if (File.Exists(partPath))
+                    {
+                        try { File.Delete(partPath); } catch (IOException) { /* busy */ }
+                    }
+
+                    InputCache.TryRemove($"{provider}_{episodeId}_{cat}", out _);
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    return null;
+                }
+
+                File.Move(partPath, cachePath, overwrite: true);
                 MkvDualAudioHelper.Touch(cachePath);
                 return cachePath;
             }
 
-            MkvDualAudioHelper.PruneCache(cacheDir, maxFiles);
-            var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
-            if (resolved == null)
-            {
-                return null;
-            }
-
-            var (streamUrl, altAudioUrl, _, subs, bestVideoIdx, audioTracks) = resolved.Value;
-            var partPath = $"{cachePath}.part";
-            var psi = BuildFfmpegProcessStartInfo(streamUrl, altAudioUrl, cat, subs, bestVideoIdx, audioTracks, partPath);
-
-            using var proc = Process.Start(psi);
-            if (proc == null)
-            {
-                return null;
-            }
-
-            var stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);
-            await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var stderr = await stderrTask.ConfigureAwait(false);
-
-            if (proc.ExitCode != 0 || !File.Exists(partPath))
-            {
-                logger.LogWarning("Consumet MKV remux failed ({ExitCode}) for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, stderr);
-                if (File.Exists(partPath))
-                {
-                    File.Delete(partPath);
-                }
-
-                return null;
-            }
-
-            File.Move(partPath, cachePath, overwrite: true);
-            MkvDualAudioHelper.Touch(cachePath);
-            return cachePath;
+            return null;
         }
         finally
         {
@@ -201,7 +273,7 @@ internal static class MkvRemuxHelper
         }
     }
 
-    private static async Task<(string StreamUrl, string? AltAudioUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx, List<(string LangCode, string Title)> AudioTracks)?> ResolveFfmpegInputsAsync(
+    private static async Task<(string StreamUrl, string? AltAudioUrl, int? DurationSeconds, List<ConsumetSubtitle> Subs, int BestVideoIdx, List<(string LangCode, string Title)> AudioTracks, string EffectiveCat)?> ResolveFfmpegInputsAsync(
         string consumetBaseUrl,
         string provider,
         string episodeId,
@@ -212,7 +284,7 @@ internal static class MkvRemuxHelper
         var cacheKey = $"{provider}_{episodeId}_{cat}";
         if (InputCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
-            return (cached.StreamUrl, cached.AltAudioUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx, cached.AudioTracks);
+            return (cached.StreamUrl, cached.AltAudioUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx, cached.AudioTracks, cached.EffectiveCat);
         }
 
         var gate = RemuxLocks.GetOrAdd($"i_{cacheKey}", _ => new SemaphoreSlim(1, 1));
@@ -221,7 +293,7 @@ internal static class MkvRemuxHelper
         {
             if (InputCache.TryGetValue(cacheKey, out cached) && cached.ExpiresUtc > DateTime.UtcNow)
             {
-                return (cached.StreamUrl, cached.AltAudioUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx, cached.AudioTracks);
+                return (cached.StreamUrl, cached.AltAudioUrl, cached.DurationSeconds, cached.Subs, cached.BestVideoIdx, cached.AudioTracks, cached.EffectiveCat);
             }
 
             var baseUrl = consumetBaseUrl.TrimEnd('/');
@@ -266,40 +338,35 @@ internal static class MkvRemuxHelper
             }
 
             var durationSeconds = watch?.DurationSeconds;
-            var subs = new List<ConsumetSubtitle>();
-            foreach (var sub in (watch?.Subtitles ?? new List<ConsumetSubtitle>()).Where(s => !string.IsNullOrWhiteSpace(s.Url)))
-            {
-                try
+            var candidateSubs = (watch?.Subtitles ?? new List<ConsumetSubtitle>())
+                .Where(s => !string.IsNullOrWhiteSpace(s.Url))
+                .OrderBy(s =>
                 {
-                    using var subResp = await http.GetAsync(sub.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                    if (subResp.IsSuccessStatusCode)
-                    {
-                        subs.Add(sub);
-                    }
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch (Exception) { /* Skip unreachable subtitle */ }
-            }
-            var (bestVideoIdx, audioTracks) = await ResolveMasterPlaylistInfoAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
+                    var lang = (s.Lang ?? string.Empty).ToLowerInvariant();
+                    if (lang.Contains("german", StringComparison.Ordinal) || lang.Contains("deutsch", StringComparison.Ordinal)) return 0;
+                    if (lang.Contains("english", StringComparison.Ordinal)) return 1;
+                    if (lang.Contains("japanese", StringComparison.Ordinal)) return 2;
+                    return 3;
+                })
+                .Take(8)
+                .ToList();
+            var subs = await MkvDualAudioHelper.VerifySubtitlesParallelAsync(http, candidateSubs, cancellationToken).ConfigureAwait(false);
+            var effectiveCat = string.Equals(cat, "dub", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(watch?.DubUrl) ? "sub" : cat;
+            var (bestVideoIdx, audioTracks) = await MkvDualAudioHelper.ResolveMasterPlaylistInfoAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
             string? altAudioUrl = null;
-            // Do NOT mux opposite-category audio (sub vs dub video encodes differ slightly in intro length and drift A/V sync).
-            // Only fetch missing subtitles from 'sub' when playing 'dub' so English Dub still has synced subtitles.
-            if (subs.Count == 0 && string.Equals(cat, "dub", StringComparison.OrdinalIgnoreCase))
+            if (audioTracks.Count <= 1 && (string.Equals(effectiveCat, cat, StringComparison.OrdinalIgnoreCase) || subs.Count == 0))
             {
-                var (_, extraSubs) = await MkvDualAudioHelper.ResolveAltAudioAsync(http, baseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
-                foreach (var s in extraSubs)
+                var (resolvedAltUrl, extraSubs) = await MkvDualAudioHelper.ResolveAltAudioAsync(http, baseUrl, provider, episodeId, effectiveCat, cancellationToken).ConfigureAwait(false);
+                altAudioUrl = string.Equals(effectiveCat, cat, StringComparison.OrdinalIgnoreCase) ? resolvedAltUrl : null;
+                if (subs.Count == 0 && extraSubs.Count > 0)
                 {
-                    try
-                    {
-                        using var sr = await http.GetAsync(s.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                        if (sr.IsSuccessStatusCode) subs.Add(s);
-                    }
-                    catch (Exception) when (cancellationToken.IsCancellationRequested == false) { /* skip */ }
+                    var verifiedExtra = await MkvDualAudioHelper.VerifySubtitlesParallelAsync(http, extraSubs.Take(8).ToList(), cancellationToken).ConfigureAwait(false);
+                    subs.AddRange(verifiedExtra);
                 }
             }
 
-            InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks);
-            return (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks);
+        InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat);
+        return (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat);
         }
         finally
         {
@@ -315,7 +382,8 @@ internal static class MkvRemuxHelper
         int bestVideoIdx,
         IReadOnlyList<(string LangCode, string Title)> audioTracks,
         string outputTarget,
-        bool isPipe = false)
+        bool isPipe = false,
+        bool isYtDub = false)
     {
         var ffmpegPath = File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
         var psi = new ProcessStartInfo
@@ -332,18 +400,21 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add("-y");
         psi.ArgumentList.Add("-fflags");
         psi.ArgumentList.Add("+genpts");
+        psi.ArgumentList.Add("-avoid_negative_ts");
+        psi.ArgumentList.Add("make_zero");
+        psi.ArgumentList.Add("-start_at_zero");
         psi.ArgumentList.Add("-analyzeduration");
         psi.ArgumentList.Add("5000000");
         psi.ArgumentList.Add("-probesize");
         psi.ArgumentList.Add("5000000");
-        foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-rw_timeout", "15000000", "-i", streamUrl })
+        foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504", "-reconnect_delay_max", "5", "-rw_timeout", "30000000", "-i", streamUrl })
         {
             psi.ArgumentList.Add(opt);
         }
         var hasAltAudio = !string.IsNullOrWhiteSpace(altAudioUrl);
         if (hasAltAudio)
         {
-            foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-rw_timeout", "15000000", "-i", altAudioUrl! })
+            foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504", "-reconnect_delay_max", "5", "-rw_timeout", "30000000", "-i", altAudioUrl! })
             {
                 psi.ArgumentList.Add(opt);
             }
@@ -351,6 +422,8 @@ internal static class MkvRemuxHelper
 
         foreach (var sub in subs)
         {
+            psi.ArgumentList.Add("-rw_timeout");
+            psi.ArgumentList.Add("15000000");
             psi.ArgumentList.Add("-i");
             psi.ArgumentList.Add(sub.Url);
         }
@@ -372,10 +445,22 @@ internal static class MkvRemuxHelper
                 }
             }
 
-            orderedAudio = new List<int>(audioTracks.Count) { prefIdx };
-            for (var i = 0; i < audioTracks.Count; i++)
+            orderedAudio = new List<int> { prefIdx };
+            var preferredOrder = new[] { "eng", "deu", "jpn", "zho" };
+            foreach (var lang in preferredOrder)
             {
-                if (i != prefIdx)
+                for (var i = 0; i < audioTracks.Count; i++)
+                {
+                    if (!orderedAudio.Contains(i) && string.Equals(audioTracks[i].LangCode, lang, StringComparison.OrdinalIgnoreCase))
+                    {
+                        orderedAudio.Add(i);
+                    }
+                }
+            }
+
+            for (var i = 0; i < audioTracks.Count && orderedAudio.Count < 4; i++)
+            {
+                if (!orderedAudio.Contains(i))
                 {
                     orderedAudio.Add(i);
                 }
@@ -389,12 +474,23 @@ internal static class MkvRemuxHelper
         }
         else
         {
-            psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add(bestVideoIdx > 0 ? $"0:p:{bestVideoIdx}:a:0?" : "0:a:0?");
-            if (hasAltAudio)
+            var ytFirst = isYtDub && hasAltAudio;
+            if (ytFirst)
             {
                 psi.ArgumentList.Add("-map");
                 psi.ArgumentList.Add("1:a:0?");
+                psi.ArgumentList.Add("-map");
+                psi.ArgumentList.Add(bestVideoIdx > 0 ? $"0:p:{bestVideoIdx}:a:0?" : "0:a:0?");
+            }
+            else
+            {
+                psi.ArgumentList.Add("-map");
+                psi.ArgumentList.Add(bestVideoIdx > 0 ? $"0:p:{bestVideoIdx}:a:0?" : "0:a:0?");
+                if (hasAltAudio)
+                {
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("1:a:0?");
+                }
             }
         }
         var subInputOffset = hasAltAudio ? 2 : 1;
@@ -406,16 +502,39 @@ internal static class MkvRemuxHelper
 
         psi.ArgumentList.Add("-c:v");
         psi.ArgumentList.Add("copy");
-        psi.ArgumentList.Add("-c:a");
-        if (isPipe)
+        if (isYtDub && hasAltAudio)
         {
+            psi.ArgumentList.Add("-c:a:0");
             psi.ArgumentList.Add("aac");
-            psi.ArgumentList.Add("-b:a");
+            psi.ArgumentList.Add("-b:a:0");
             psi.ArgumentList.Add("192k");
+            psi.ArgumentList.Add("-filter:a:0");
+            psi.ArgumentList.Add("dynaudnorm=f=150:g=15:p=0.95");
+            psi.ArgumentList.Add("-c:a:1");
+            if (isPipe)
+            {
+                psi.ArgumentList.Add("aac");
+                psi.ArgumentList.Add("-b:a:1");
+                psi.ArgumentList.Add("192k");
+            }
+            else
+            {
+                psi.ArgumentList.Add("copy");
+            }
         }
         else
         {
-            psi.ArgumentList.Add("copy");
+            psi.ArgumentList.Add("-c:a");
+            if (isPipe)
+            {
+                psi.ArgumentList.Add("aac");
+                psi.ArgumentList.Add("-b:a");
+                psi.ArgumentList.Add("192k");
+            }
+            else
+            {
+                psi.ArgumentList.Add("copy");
+            }
         }
         psi.ArgumentList.Add("-c:s");
         psi.ArgumentList.Add("srt");
@@ -434,18 +553,19 @@ internal static class MkvRemuxHelper
         }
         else
         {
+            var ytDefault = isYtDub && hasAltAudio;
             psi.ArgumentList.Add("-metadata:s:a:0");
-            psi.ArgumentList.Add(isDubOnly ? "language=eng" : "language=jpn");
+            psi.ArgumentList.Add(isDubOnly || ytDefault ? "language=eng" : "language=jpn");
             psi.ArgumentList.Add("-metadata:s:a:0");
-            psi.ArgumentList.Add(isDubOnly ? "title=English (Dub)" : "title=Japanese");
+            psi.ArgumentList.Add(ytDefault ? "title=English (YouTube Fan-Dub)" : (isDubOnly ? "title=English (Dub)" : "title=Japanese"));
             psi.ArgumentList.Add("-disposition:a:0");
             psi.ArgumentList.Add("default");
             if (hasAltAudio)
             {
                 psi.ArgumentList.Add("-metadata:s:a:1");
-                psi.ArgumentList.Add(isDubOnly ? "language=jpn" : "language=eng");
+                psi.ArgumentList.Add(isDubOnly || ytDefault ? "language=jpn" : "language=eng");
                 psi.ArgumentList.Add("-metadata:s:a:1");
-                psi.ArgumentList.Add(isDubOnly ? "title=Japanese" : "title=English (Dub)");
+                psi.ArgumentList.Add(ytDefault ? "title=Original" : (isDubOnly ? "title=Japanese" : "title=English (Dub)"));
                 psi.ArgumentList.Add("-disposition:a:1");
                 psi.ArgumentList.Add("0");
             }
@@ -465,128 +585,12 @@ internal static class MkvRemuxHelper
 
         psi.ArgumentList.Add("-f");
         psi.ArgumentList.Add("matroska");
+        if (isPipe)
+        {
+            psi.ArgumentList.Add("-live");
+            psi.ArgumentList.Add("1");
+        }
         psi.ArgumentList.Add(outputTarget);
         return psi;
-    }
-
-    private static byte[] InjectMatroskaDuration(ReadOnlySpan<byte> header, double durationMs)
-    {
-        var pos = 0;
-        var idx = -1;
-        while (pos + 4 <= header.Length)
-        {
-            var rel = header[pos..].IndexOf(new byte[] { 0x15, 0x49, 0xA9, 0x66 });
-            if (rel < 0)
-            {
-                break;
-            }
-
-            var cand = pos + rel;
-            if (cand < 3 || header[cand - 3] != 0x53 || header[cand - 2] != 0xAB || header[cand - 1] != 0x84)
-            {
-                idx = cand;
-                break;
-            }
-
-            pos = cand + 4;
-        }
-
-        if (idx < 0 || idx + 5 >= header.Length)
-        {
-            return header.ToArray();
-        }
-
-        var b0 = header[idx + 4];
-        byte mask = 0x80;
-        var width = 1;
-        while ((b0 & mask) == 0 && width < 8)
-        {
-            mask >>= 1;
-            width++;
-        }
-
-        if (idx + 4 + width > header.Length)
-        {
-            return header.ToArray();
-        }
-
-        long val = b0 & ~mask;
-        for (var j = 1; j < width; j++)
-        {
-            val = (val << 8) | header[idx + 4 + j];
-        }
-
-        var newVal = val + 11;
-        var enc = new byte[width];
-        for (var j = width - 1; j >= 0; j--)
-        {
-            enc[j] = (byte)(newVal & 0xFF);
-            newVal >>= 8;
-        }
-
-        enc[0] |= mask;
-        var durBytes = BitConverter.GetBytes(durationMs);
-        if (BitConverter.IsLittleEndian)
-        {
-            Array.Reverse(durBytes);
-        }
-
-        var result = new byte[header.Length + 11];
-        header[..(idx + 4)].CopyTo(result);
-        enc.CopyTo(result, idx + 4);
-        result[idx + 4 + width] = 0x44;
-        result[idx + 4 + width + 1] = 0x89;
-        result[idx + 4 + width + 2] = 0x88;
-        durBytes.CopyTo(result, idx + 4 + width + 3);
-        header[(idx + 4 + width)..].CopyTo(result.AsSpan(idx + 4 + width + 11));
-        return result;
-    }
-
-    private static async Task<(int BestVideoIdx, List<(string LangCode, string Title)> AudioTracks)> ResolveMasterPlaylistInfoAsync(HttpClient http, string masterM3u8Url, CancellationToken cancellationToken)
-    {
-        var audioTracks = new List<(string LangCode, string Title)>();
-        try
-        {
-            var text = await http.GetStringAsync(masterM3u8Url, cancellationToken).ConfigureAwait(false);
-            var lines = text.Split('\n');
-            var variantIdx = 0;
-            var bestIdx = 0;
-            long bestBw = -1;
-            foreach (var raw in lines)
-            {
-                var line = raw.Trim();
-                if (line.StartsWith("#EXT-X-MEDIA:TYPE=AUDIO", StringComparison.OrdinalIgnoreCase))
-                {
-                    var langM = System.Text.RegularExpressions.Regex.Match(line, @"LANGUAGE=""([^""]+)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    var nameM = System.Text.RegularExpressions.Regex.Match(line, @"NAME=""([^""]+)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    var rawLang = langM.Success ? langM.Groups[1].Value.Trim() : string.Empty;
-                    var title = nameM.Success ? nameM.Groups[1].Value.Trim() : (string.IsNullOrWhiteSpace(rawLang) ? $"Audio {audioTracks.Count + 1}" : rawLang);
-                    var langCode = MkvDualAudioHelper.MapHlsAudioLanguage(rawLang, title);
-                    audioTracks.Add((langCode, title));
-                    continue;
-                }
-
-                if (!line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var m = System.Text.RegularExpressions.Regex.Match(line, @"BANDWIDTH=(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                var bw = m.Success && long.TryParse(m.Groups[1].Value, out var val) ? val : 0;
-                if (bw >= bestBw)
-                {
-                    bestBw = bw;
-                    bestIdx = variantIdx;
-                }
-
-                variantIdx++;
-            }
-
-            return (bestIdx, audioTracks);
-        }
-        catch (Exception)
-        {
-            return (0, audioTracks);
-        }
     }
 }

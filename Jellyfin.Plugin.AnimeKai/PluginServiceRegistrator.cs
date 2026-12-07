@@ -1,8 +1,10 @@
 using System;
 using System.Threading;
 using Jellyfin.Plugin.AnimeKai.Api;
+using Jellyfin.Plugin.AnimeKai.Channels;
 using Jellyfin.Plugin.AnimeKai.Providers;
 using Jellyfin.Plugin.AnimeKai.Providers.BleachKai;
+using Jellyfin.Plugin.AnimeKai.Providers.CloudStream;
 using Jellyfin.Plugin.AnimeKai.Providers.Consumet;
 using Jellyfin.Plugin.AnimeKai.Providers.Movies;
 using Jellyfin.Plugin.AnimeKai.Providers.NarutoKai;
@@ -95,8 +97,37 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         });
         serviceCollection.AddSingleton<AnimeDownloadEmulationService>();
         serviceCollection.AddSingleton<AnimeRequestService>();
+        serviceCollection.AddHttpClient<AnimeRcloneMigrationService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (Migration)");
+        });
+        serviceCollection.AddHttpClient<VpnRoutingService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (VPN)");
+        });
+        serviceCollection.AddHttpClient<YouTubeFanDubService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (YouTubeFanDub)");
+        });
+        serviceCollection.AddHttpClient<CloudStreamGatewayClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (CloudStreamGateway)");
+        });
+        serviceCollection.AddHttpClient<TrackerSyncService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.AnimeKai/0.2 (TrackerSync)");
+        });
+        serviceCollection.AddSingleton<IAnimeStreamProvider, CloudStreamFallbackProvider>();
+        serviceCollection.AddSingleton<MediaBrowser.Controller.Channels.IChannel, AnimeKaiChannel>();
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<TrackerSyncService>());
         serviceCollection.AddSingleton<IAnimeSyncService, AnimeSyncService>();
         serviceCollection.AddSingleton<IMediaSourceProvider, AnimeMediaSourceProvider>();
         serviceCollection.AddSingleton<MediaBrowser.Controller.MediaSegments.IMediaSegmentProvider, AnimeMediaSegmentProvider>();
+        serviceCollection.AddHostedService<ConsumetPlaybackGuardService>();
     }
 }

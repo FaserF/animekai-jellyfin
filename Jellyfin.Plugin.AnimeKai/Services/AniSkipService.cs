@@ -57,7 +57,7 @@ public class AniSkipService
 
         try
         {
-            var url = $"https://api.aniskip.com/v2/skip-times/{malId}/{episodeNumber}?types=op&types=ed&types=recap&episodeLength=0";
+            var url = $"https://api.aniskip.com/v2/skip-times/{malId}/{episodeNumber}?types=op&types=ed&types=mixed-op&types=mixed-ed&types=recap&episodeLength=0";
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 await RateGate.WaitAsync(cancellationToken).ConfigureAwait(false);

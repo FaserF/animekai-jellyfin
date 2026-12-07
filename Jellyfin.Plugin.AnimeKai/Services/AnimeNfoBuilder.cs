@@ -22,15 +22,20 @@ internal static class AnimeNfoBuilder
         double? imdbRating = null,
         string? tmdbId = null)
     {
+        var hasValidPlot = !string.IsNullOrWhiteSpace(plot) &&
+            !plot.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase);
+        var hasProviderId = !string.IsNullOrWhiteSpace(tvdbId) ||
+            !string.IsNullOrWhiteSpace(imdbId) ||
+            !string.IsNullOrWhiteSpace(tmdbId);
         var elements = new List<object>
         {
             new XElement("title", title),
             new XElement("originaltitle", originalTitle ?? title),
             new XElement("showtitle", title),
-            new XElement("plot", plot),
+            new XElement("plot", hasValidPlot ? plot : string.Empty),
             new XElement("studio", studio ?? "Anime Kai & Fan-Edits"),
             new XElement("status", "Continuing"),
-            new XElement("lockdata", "true")
+            new XElement("lockdata", hasValidPlot && hasProviderId ? "true" : "false")
         };
 
         if (!string.IsNullOrWhiteSpace(tvdbId))
@@ -97,16 +102,30 @@ internal static class AnimeNfoBuilder
         string? posterUrl = null,
         string? imdbId = null,
         double? imdbRating = null,
-        string? tmdbId = null)
+        string? tmdbId = null,
+        int? year = null,
+        int? runtimeMinutes = null)
     {
+        var hasValidPlot = !string.IsNullOrWhiteSpace(plot) &&
+            !plot.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase);
         var elements = new List<object>
         {
             new XElement("title", title),
             new XElement("originaltitle", originalTitle ?? title),
-            new XElement("plot", plot),
+            new XElement("plot", hasValidPlot ? plot : string.Empty),
             new XElement("studio", studio ?? "Anime Kai & Fan-Edits"),
-            new XElement("lockdata", "true")
+            new XElement("lockdata", "false")
         };
+
+        if (year is > 1900)
+        {
+            elements.Add(new XElement("year", year.Value));
+        }
+
+        if (runtimeMinutes is > 0)
+        {
+            elements.Add(new XElement("runtime", runtimeMinutes.Value));
+        }
 
         if (!string.IsNullOrWhiteSpace(imdbId))
         {
@@ -156,6 +175,26 @@ internal static class AnimeNfoBuilder
         return doc.Declaration + Environment.NewLine + doc;
     }
 
+    internal static bool IsGenericOrBrokenEpisodeTitle(string? title, string? showTitle = null)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return true;
+        }
+
+        var t = title.Trim();
+        if (!string.IsNullOrWhiteSpace(showTitle) &&
+            string.Equals(t, showTitle.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            t,
+            @"^(?:Episode|Folge|Ep\.?)\s*\d+$|^S\d{1,2}E\d{1,3}$|-\s*S\d{1,2}E\d{1,3}\s*-\s*(?:Episode|Folge|Ep\.?)\s*\d+$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
     internal static string BuildEpisodeNfo(
         string title,
         string showTitle,
@@ -191,16 +230,20 @@ internal static class AnimeNfoBuilder
                 new XElement("forced", "true")));
         }
 
-        var elements = new List<object>
+        var isGenericTitle = IsGenericOrBrokenEpisodeTitle(title, showTitle);
+        var hasValidPlot = !string.IsNullOrWhiteSpace(plot) && !plot.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase);
+        var elements = new List<object>();
+        if (!isGenericTitle)
         {
-            new XElement("title", title),
-            new XElement("originaltitle", title),
-            new XElement("showtitle", showTitle),
-            new XElement("season", seasonNumber),
-            new XElement("episode", episodeNumber),
-            new XElement("plot", plot ?? string.Empty),
-            new XElement("lockdata", "true")
-        };
+            elements.Add(new XElement("title", title));
+            elements.Add(new XElement("originaltitle", title));
+        }
+
+        elements.Add(new XElement("showtitle", showTitle));
+        elements.Add(new XElement("season", seasonNumber));
+        elements.Add(new XElement("episode", episodeNumber));
+        elements.Add(new XElement("plot", hasValidPlot ? plot! : string.Empty));
+        elements.Add(new XElement("lockdata", !isGenericTitle && hasValidPlot ? "true" : "false"));
 
         if (!string.IsNullOrWhiteSpace(mangaChapters))
         {

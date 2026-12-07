@@ -98,8 +98,17 @@ public class SeerrAndAniSkipTests
         var reqSvc = new AnimeRequestService(mockSync.Object, seerr, NullLogger<AnimeRequestService>.Instance);
 
         var rec = await reqSvc.SubmitRequestAsync("One Piece", null, 37854, "fabian", TestContext.Current.CancellationToken);
-        rec.Status.Should().Be("Available");
-        rec.EpisodesSynced.Should().Be(478);
+        rec.Status.Should().Be("Syncing");
         reqSvc.GetRequests().Should().HaveCount(1);
+
+        // Wait briefly for background fulfillment to transition to Available
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline && reqSvc.GetRequests()[0].Status == "Syncing")
+        {
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+
+        reqSvc.GetRequests()[0].Status.Should().Be("Available");
+        reqSvc.GetRequests()[0].EpisodesSynced.Should().Be(478);
     }
 }

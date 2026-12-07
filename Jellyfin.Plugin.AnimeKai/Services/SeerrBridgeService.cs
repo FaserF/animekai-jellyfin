@@ -137,17 +137,20 @@ public class SeerrBridgeService
 
             foreach (var r in parsed.Results)
             {
-                if (r.MediaType != null && !string.Equals(r.MediaType, "tv", StringComparison.OrdinalIgnoreCase))
+                if (r.MediaType != null &&
+                    !string.Equals(r.MediaType, "tv", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(r.MediaType, "movie", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                var title = r.Name ?? r.OriginalName ?? "Unknown";
+                var title = r.Name ?? r.OriginalName ?? r.Title ?? r.OriginalTitle ?? "Unknown";
                 var poster = string.IsNullOrWhiteSpace(r.PosterPath)
                     ? null
                     : $"https://image.tmdb.org/t/p/w500{r.PosterPath}";
                 int? year = null;
-                if (!string.IsNullOrWhiteSpace(r.FirstAirDate) && r.FirstAirDate.Length >= 4 && int.TryParse(r.FirstAirDate[..4], out var y))
+                var dateStr = r.FirstAirDate ?? r.ReleaseDate;
+                if (!string.IsNullOrWhiteSpace(dateStr) && dateStr.Length >= 4 && int.TryParse(dateStr[..4], out var y))
                 {
                     year = y;
                 }
@@ -255,10 +258,13 @@ public class SeerrBridgeService
         [JsonPropertyName("mediaType")] public string? MediaType { get; set; }
         [JsonPropertyName("name")] public string? Name { get; set; }
         [JsonPropertyName("originalName")] public string? OriginalName { get; set; }
+        [JsonPropertyName("title")] public string? Title { get; set; }
+        [JsonPropertyName("originalTitle")] public string? OriginalTitle { get; set; }
         [JsonPropertyName("overview")] public string? Overview { get; set; }
         [JsonPropertyName("posterPath")] public string? PosterPath { get; set; }
         [JsonPropertyName("voteAverage")] public double? VoteAverage { get; set; }
         [JsonPropertyName("firstAirDate")] public string? FirstAirDate { get; set; }
+        [JsonPropertyName("releaseDate")] public string? ReleaseDate { get; set; }
     }
 
     private sealed class JikanSearchResponse
