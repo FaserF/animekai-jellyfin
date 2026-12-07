@@ -29,6 +29,7 @@ namespace Jellyfin.Plugin.AnimeKai.Providers;
 /// </summary>
 public class AnimeMediaSegmentProvider : IMediaSegmentProvider
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid SeriesId, int Season), int> MalIdCache = new();
     private readonly AniSkipService _aniSkipService;
     private readonly ILibraryManager _libraryManager;
     private readonly IChapterRepository _chapterRepository;
@@ -101,23 +102,55 @@ public class AnimeMediaSegmentProvider : IMediaSegmentProvider
                 }
             }
 
-            if (resolvedMalId is null && !string.IsNullOrWhiteSpace(cleanSeriesName))
+            if (resolvedMalId is null)
             {
-                var queryTitle = seasonNum > 1 ? $"{cleanSeriesName} Season {seasonNum}" : cleanSeriesName;
-                var meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, queryTitle, _logger, cancellationToken).ConfigureAwait(false);
-                if (meta?.MalId is null or <= 0 && seasonNum > 1)
+                var cacheKey = (episode.SeriesId, seasonNum);
+                if (MalIdCache.TryGetValue(cacheKey, out var cachedMal) && cachedMal > 0)
                 {
-                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, cleanSeriesName, _logger, cancellationToken).ConfigureAwait(false);
+                    resolvedMalId = cachedMal;
+                }
+            }
+
+            if (resolvedMalId is null && (!string.IsNullOrWhiteSpace(cleanSeriesName) || !string.IsNullOrWhiteSpace(episode.Series?.Name)))
+            {
+                var candidates = new List<string>();
+                if (!string.IsNullOrWhiteSpace(episode.Series?.Name))
+                {
+                    candidates.Add(episode.Series.Name.Trim());
+                }
+                if (!string.IsNullOrWhiteSpace(cleanSeriesName) && !candidates.Contains(cleanSeriesName, StringComparer.OrdinalIgnoreCase))
+                {
+                    candidates.Add(cleanSeriesName);
+                }
+                if (!string.IsNullOrWhiteSpace(episode.Series?.OriginalTitle) && !candidates.Contains(episode.Series.OriginalTitle, StringComparer.OrdinalIgnoreCase))
+                {
+                    candidates.Add(episode.Series.OriginalTitle.Trim());
                 }
 
-                if (meta?.MalId is null or <= 0 && !string.IsNullOrWhiteSpace(episode.Series?.OriginalTitle))
+                EnrichedSeriesMeta? meta = null;
+                foreach (var cand in candidates)
                 {
-                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, episode.Series.OriginalTitle, _logger, cancellationToken).ConfigureAwait(false);
+                    var queryTitle = seasonNum > 1 ? $"{cand} Season {seasonNum}" : cand;
+                    meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, queryTitle, _logger, cancellationToken).ConfigureAwait(false);
+                    if (meta?.MalId is > 0)
+                    {
+                        break;
+                    }
+
+                    if (seasonNum > 1)
+                    {
+                        meta = await ConsumetMetadataEnricher.FetchAsync(_httpClient, cand, _logger, cancellationToken).ConfigureAwait(false);
+                        if (meta?.MalId is > 0)
+                        {
+                            break;
+                        }
+                    }
                 }
 
                 if (meta?.MalId is > 0)
                 {
                     resolvedMalId = meta.MalId.Value;
+                    MalIdCache[(episode.SeriesId, seasonNum)] = resolvedMalId.Value;
                 }
             }
 
