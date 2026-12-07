@@ -15,7 +15,7 @@ internal static class AnimeSeasonMapper
 {
     private static readonly Regex SpecialEpisodeRegex = new(@"S00E(\d{1,3})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SeasonSuffixRegex = new(
-        @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)\s+Season|Series\s+(?<num>\d+))\s*$",
+        @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)\s+Season|(?<word>Second|Third|Fourth|Fifth)\s+Season|Series\s+(?<num>\d+))\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex PartSuffixRegex = new(
         @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
@@ -69,13 +69,33 @@ internal static class AnimeSeasonMapper
             epOffset = (partNum - 1) * 11;
         }
 
-        // 3. Dynamic Season N / Nth Season / Series N detection
+        // 3. Dynamic Season N / Nth Season / Second..Fifth Season / Series N detection
         var seasonMatch = SeasonSuffixRegex.Match(workingTitle);
-        if (seasonMatch.Success && int.TryParse(seasonMatch.Groups["num"].Value, out var seasonNum) && seasonNum >= 2)
+        if (seasonMatch.Success)
         {
-            var baseTitle = seasonMatch.Groups["base"].Value.Trim();
-            baseTitle = MatchExistingFolderName(baseTitle, existingTvRoots) ?? baseTitle;
-            return (baseTitle, seasonNum, epOffset, false);
+            var seasonNum = 0;
+            if (int.TryParse(seasonMatch.Groups["num"].Value, out var parsedNum))
+            {
+                seasonNum = parsedNum;
+            }
+            else if (seasonMatch.Groups["word"].Success)
+            {
+                seasonNum = seasonMatch.Groups["word"].Value.ToLowerInvariant() switch
+                {
+                    "second" => 2,
+                    "third" => 3,
+                    "fourth" => 4,
+                    "fifth" => 5,
+                    _ => 0
+                };
+            }
+
+            if (seasonNum >= 2)
+            {
+                var baseTitle = seasonMatch.Groups["base"].Value.Trim();
+                baseTitle = MatchExistingFolderName(baseTitle, existingTvRoots) ?? baseTitle;
+                return (baseTitle, seasonNum, epOffset, false);
+            }
         }
 
         // 4. Direct match against AniList PARENT/PREQUEL TV title or AniZip TVDB/TMDB ID when title differs from Season 1
