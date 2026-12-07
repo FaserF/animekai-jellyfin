@@ -271,8 +271,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         return !expectMovieHint && HasIncompleteEpisodeNfos(tvDir, sNum);
                     }
 
-                    var expectMovieHint = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
-                                          (info.Episodes.Count <= 2 && AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}"));
+                    var canBeMovie = info.Episodes.Count <= 2;
+                    var expectMovieHint = canBeMovie && (
+                        string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
+                        AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}"));
                     var nfoHints = ConsumetEpisodeFallbackEnricher.ReadExistingNfoHints(
                         Path.Combine(probeMovieDir, "movie.nfo"),
                         Path.Combine(probeTvDir, "tvshow.nfo"));
@@ -291,9 +293,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     if (enriched != null)
                     {
                         var (dynTitle, dynSeason, dynOffset, dynSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, enriched, tvRoots);
-                        var isMovieEnriched = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
-                                              enriched.IsMovie ||
-                                              (info.Episodes.Count <= 2 && AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}"));
+                        var isMovieEnriched = canBeMovie && (
+                            string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
+                            enriched.IsMovie ||
+                            AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}"));
                         if (isMovieEnriched)
                         {
                             dynSpecial = false;
@@ -318,9 +321,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir, seasonNumber, isMovieEnriched);
                     }
 
-                    var isMovie = string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
-                                  enriched?.IsMovie == true ||
-                                  (info.Episodes.Count <= 2 && AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
+                    var isMovie = canBeMovie && (
+                        string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
+                        enriched?.IsMovie == true ||
+                        AnimeStorageMigration.IsMovieHint($"{showTitle} {showSlug}"));
+                    if (isMovie)
+                    {
+                        showTitle = rawShowTitle;
+                        safeTitle = Sanitize(showTitle);
+                        probeMovieDir = ResolveMovieDir(moviesRoot, safeTitle);
+                    }
 
                     var displayShowTitle = seasonNumber > 1 ? showTitle : (enriched?.Title ?? showTitle);
                     var showPlot = !string.IsNullOrWhiteSpace(enriched?.Plot) ? enriched.Plot : (info.Description ?? string.Empty);
@@ -329,6 +339,38 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var showBanner = enriched?.BannerUrl;
 
                     var targetShowDir = isMovie ? probeMovieDir : probeTvDir;
+                    if (isMovie && Directory.Exists(probeTvDir))
+                    {
+                        try
+                        {
+                            var hasMultiSeason = Directory.EnumerateDirectories(probeTvDir, "Season *")
+                                .Any(sd => !string.Equals(Path.GetFileName(sd), "Season 00", StringComparison.OrdinalIgnoreCase) &&
+                                           !string.Equals(Path.GetFileName(sd), "Season 01", StringComparison.OrdinalIgnoreCase));
+                            var s1Dir = Path.Combine(probeTvDir, "Season 01");
+                            var s1Count = Directory.Exists(s1Dir) ? Directory.GetFiles(s1Dir, "*.strm").Length + Directory.GetFiles(s1Dir, "*.mkv").Length : 0;
+                            if (!hasMultiSeason && s1Count <= 1)
+                            {
+                                Directory.Delete(probeTvDir, true);
+                                _logger.LogInformation("Removed stale TV duplicate folder for movie {Dir}", probeTvDir);
+                            }
+                        }
+                        catch (IOException)
+                        {
+                            // Ignore transient lock
+                        }
+                    }
+                    else if (!isMovie && Directory.Exists(probeMovieDir) && info.Episodes.Count > 2)
+                    {
+                        try
+                        {
+                            Directory.Delete(probeMovieDir, true);
+                            _logger.LogInformation("Removed stale movie duplicate folder for TV series {Dir}", probeMovieDir);
+                        }
+                        catch (IOException)
+                        {
+                            // Ignore transient lock
+                        }
+                    }
                     var existedBefore = Directory.Exists(targetShowDir);
                     try
                     {
