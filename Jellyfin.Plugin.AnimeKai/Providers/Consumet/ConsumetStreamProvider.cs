@@ -30,6 +30,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<ConsumetStreamProvider> _logger;
     private readonly YouTubeFanDubService? _youTubeFanDubService;
+    private readonly ILibraryMonitor? _libraryMonitor;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConsumetStreamProvider"/> class.
@@ -38,12 +39,14 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         HttpClient httpClient,
         ILibraryManager libraryManager,
         ILogger<ConsumetStreamProvider> logger,
-        YouTubeFanDubService? youTubeFanDubService = null)
+        YouTubeFanDubService? youTubeFanDubService = null,
+        ILibraryMonitor? libraryMonitor = null)
     {
         _httpClient = httpClient;
         _libraryManager = libraryManager;
         _logger = logger;
         _youTubeFanDubService = youTubeFanDubService;
+        _libraryMonitor = libraryMonitor;
     }
 
     /// <inheritdoc />
@@ -511,6 +514,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                         Interlocked.Increment(ref totalSynced);
                     }
+
+                    _libraryMonitor?.ReportFileSystemChanged(targetShowDir);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
