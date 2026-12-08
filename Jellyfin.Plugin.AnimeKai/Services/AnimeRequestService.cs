@@ -266,6 +266,7 @@ public class AnimeRequestService
 
                 if (normRes.Contains("official pv", StringComparison.Ordinal) ||
                     normRes.Contains("recap", StringComparison.Ordinal) ||
+                    normRes.Contains("digest", StringComparison.Ordinal) ||
                     Regex.IsMatch(id, @"-\d+-\d+$"))
                 {
                     continue;
