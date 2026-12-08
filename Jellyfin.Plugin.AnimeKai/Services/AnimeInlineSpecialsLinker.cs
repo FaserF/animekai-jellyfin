@@ -68,9 +68,12 @@ internal static class AnimeInlineSpecialsLinker
         }
 
         // 2. Link anime movies inline into their parent TV series Season 00
-        if (Directory.Exists(moviesRoot))
+        var movieRoots = new[] { moviesRoot, "/data/movies" }
+            .Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var mr in movieRoots)
         {
-            foreach (var movieDir in Directory.EnumerateDirectories(moviesRoot))
+            foreach (var movieDir in Directory.EnumerateDirectories(mr))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
@@ -367,7 +370,7 @@ internal static class AnimeInlineSpecialsLinker
             new XElement("season", 0),
             new XElement("episode", nextEp),
             new XElement("plot", plot),
-            new XElement("lockdata", "true"));
+            new XElement("lockdata", "false"));
         if (!string.IsNullOrWhiteSpace(aired)) epEl.Add(new XElement("aired", aired));
         if (!string.IsNullOrWhiteSpace(runtime)) epEl.Add(new XElement("runtime", runtime));
         if (!string.IsNullOrWhiteSpace(thumb)) epEl.Add(new XElement("thumb", thumb));
