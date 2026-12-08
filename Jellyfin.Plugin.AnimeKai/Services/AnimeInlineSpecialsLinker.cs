@@ -141,8 +141,30 @@ internal static class AnimeInlineSpecialsLinker
                 var root = doc.Root;
                 if (root == null) continue;
 
+                var epTitle = (root.Element("title")?.Value ?? string.Empty).Trim();
+                var showTitle = (root.Element("showtitle")?.Value ?? string.Empty).Trim();
+                var isFanEdit = Path.GetFileName(nfo).Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+                                epTitle.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+                                epTitle.Contains("The Perfect Run", StringComparison.OrdinalIgnoreCase) ||
+                                showTitle.Contains("The Perfect Run", StringComparison.OrdinalIgnoreCase);
+
                 var existingBefore = root.Element("airsbefore_season");
                 var existingAfter = root.Element("airsafter_season");
+                if (isFanEdit)
+                {
+                    if (existingBefore != null || existingAfter != null || root.Element("airsbefore_episode") != null)
+                    {
+                        existingBefore?.Remove();
+                        root.Element("airsbefore_episode")?.Remove();
+                        existingAfter?.Remove();
+                        var lockFan = root.Element("lockdata");
+                        if (lockFan != null) lockFan.Value = "false";
+                        doc.Save(nfo);
+                        updated++;
+                    }
+                    continue;
+                }
+
                 var hasValidBefore = existingBefore != null && int.TryParse(existingBefore.Value.Trim(), out var bv) && bv > 0;
                 var hasValidAfter = existingAfter != null && int.TryParse(existingAfter.Value.Trim(), out var av) && av > 0;
                 if (hasValidBefore || hasValidAfter)
