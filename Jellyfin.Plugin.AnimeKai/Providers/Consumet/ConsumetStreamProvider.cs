@@ -179,6 +179,22 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
                     var tvRoots = new[] { AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir), targetBaseDir, "/data/tv" };
                     var (showTitle, seasonNumber, episodeOffset, isDynamicSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(rawShowTitle, showSlug, null, tvRoots);
+                    if (!isDynamicSpecial && info.Episodes.Count <= 4)
+                    {
+                        var prefixParent = tvDirIndex.Exact.Values
+                            .Select(Path.GetFileName)
+                            .Where(p => !string.IsNullOrWhiteSpace(p) &&
+                                        showTitle.Length > p!.Length + 1 &&
+                                        showTitle.StartsWith(p + " ", StringComparison.OrdinalIgnoreCase))
+                            .OrderByDescending(p => p!.Length)
+                            .FirstOrDefault();
+                        if (!string.IsNullOrWhiteSpace(prefixParent))
+                        {
+                            showTitle = prefixParent!;
+                            seasonNumber = 0;
+                            isDynamicSpecial = true;
+                        }
+                    }
                     var safeTitle = Sanitize(showTitle);
                     var resolvedTvRoot = string.Equals(targetBaseDir, context.StorageRoot, StringComparison.OrdinalIgnoreCase)
                         ? AnimeStorageLinker.ResolveTvStorageRoot(targetBaseDir)
