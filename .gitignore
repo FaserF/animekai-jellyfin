@@ -11,3 +11,9 @@ artifacts/
 node_modules/
 TestResults/
 .ruff_cache/
+
+# Security: credentials and environment files
+.env
+.env.local
+*.pem
+*.key
