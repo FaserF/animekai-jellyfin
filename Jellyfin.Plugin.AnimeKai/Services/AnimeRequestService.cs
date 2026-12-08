@@ -80,8 +80,7 @@ public class AnimeRequestService
             || title.Contains("One Pace", StringComparison.OrdinalIgnoreCase)
             || title.Contains("Naruto", StringComparison.OrdinalIgnoreCase)
             || title.Contains("Bleach", StringComparison.OrdinalIgnoreCase)
-            || title.Contains("Re:Zero", StringComparison.OrdinalIgnoreCase)
-            || title.Contains("Re: Zero", StringComparison.OrdinalIgnoreCase);
+            || title.Contains("Perfect Run", StringComparison.OrdinalIgnoreCase);
 
         if (!isBuiltIn)
         {
@@ -111,7 +110,7 @@ public class AnimeRequestService
                 matchedProvider = "bleachkai";
                 config.EnableBleachKai = true;
             }
-            else if (title.Contains("Re:Zero", StringComparison.OrdinalIgnoreCase) || title.Contains("Re: Zero", StringComparison.OrdinalIgnoreCase))
+            else if (title.Contains("Perfect Run", StringComparison.OrdinalIgnoreCase))
             {
                 matchedProvider = "rezero";
                 config.EnableRezero = true;

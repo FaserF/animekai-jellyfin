@@ -110,7 +110,7 @@ public class RezeroStreamProvider : IAnimeStreamProvider
 
         var syncedBaseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
-        var globalIndex = 1;
+        var globalIndex = !isStandalone && config.SeasonNumber == 0 ? 101 : 1;
         var isDownload = string.Equals(config.SyncMode, "Download", StringComparison.OrdinalIgnoreCase);
 
         using var arcGate = new SemaphoreSlim(2, 2);
@@ -202,7 +202,25 @@ public class RezeroStreamProvider : IAnimeStreamProvider
             progress?.Report((double)(i + 1) / videosResponse.Arcs.Count * 100.0);
         }
 
-        AnimeStorageLinker.PruneStaleSeasonFiles(new Dictionary<string, HashSet<string>> { [writeDir] = syncedBaseNames }, _logger);
+        // Only prune stale Perfect Run ([Arc ...]) files so official Re:Zero specials (S00E01-E99) are preserved
+        if (Directory.Exists(writeDir))
+        {
+            foreach (var file in Directory.EnumerateFiles(writeDir))
+            {
+                var baseName = Path.GetFileNameWithoutExtension(file);
+                if (baseName.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) && !syncedBaseNames.Contains(baseName))
+                {
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch (IOException)
+                    {
+                        // ignore transient lock
+                    }
+                }
+            }
+        }
 
         await AnimeStorageLinker.SanitizeSpecialsPlacementAsync(_libraryManager, seasonDir, seasonDir, _logger, cancellationToken).ConfigureAwait(false);
 
@@ -246,6 +264,12 @@ public class RezeroStreamProvider : IAnimeStreamProvider
         }
 
         if (!isRezero)
+        {
+            return Array.Empty<MediaSourceInfo>();
+        }
+
+        if (!string.IsNullOrWhiteSpace(strmContent) &&
+            strmContent.Contains("/AnimeKai/Stream/consumet/", StringComparison.OrdinalIgnoreCase))
         {
             return Array.Empty<MediaSourceInfo>();
         }
