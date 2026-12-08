@@ -102,6 +102,25 @@ internal static class AnimeSeasonMapper
             }
         }
 
+        // 3b. Dynamic Roman numeral / 'R' sequel suffix (e.g. "... R", "... II", "... III") when base folder exists
+        var sequelMatch = Regex.Match(workingTitle, @"^(?<base>.+?)(?::\s*|\s+)(?<seq>R|II|III|IV)\s*$", RegexOptions.IgnoreCase);
+        if (sequelMatch.Success)
+        {
+            var baseCandidate = sequelMatch.Groups["base"].Value.Trim();
+            var matchedBase = MatchExistingFolderName(baseCandidate, existingTvRoots);
+            if (!string.IsNullOrWhiteSpace(matchedBase))
+            {
+                var seqNum = sequelMatch.Groups["seq"].Value.ToUpperInvariant() switch
+                {
+                    "R" or "II" => 2,
+                    "III" => 3,
+                    "IV" => 4,
+                    _ => 2
+                };
+                return (matchedBase, seqNum, epOffset, false);
+            }
+        }
+
         // 4. Direct match against AniList PARENT/PREQUEL TV title or AniZip TVDB/TMDB ID when title differs from Season 1
         if (enriched != null && (enriched.SequelNumber >= 2 || !string.IsNullOrWhiteSpace(enriched.ParentSeriesTitle)))
         {
