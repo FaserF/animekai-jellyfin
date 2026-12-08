@@ -111,6 +111,11 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (config.EnableOnePace && System.Text.RegularExpressions.Regex.IsMatch(showSlug, @"^one-piece-\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    return;
+                }
+
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
                 if (!isLocalProxy && i > 0)
                 {
@@ -301,7 +306,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var canBeMovie = info.Episodes.Count <= 2;
                     var expectMovieHint = canBeMovie && (
                         string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
-                        AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}"));
+                        AnimeStorageMigration.IsMovieHint($"{rawShowTitle} {showSlug}") ||
+                        (info.Episodes.Count == 1 && rawShowTitle.Contains("Infinity Castle", StringComparison.OrdinalIgnoreCase)));
                     var nfoHints = ConsumetEpisodeFallbackEnricher.ReadExistingNfoHints(
                         Path.Combine(probeMovieDir, "movie.nfo"),
                         Path.Combine(probeTvDir, "tvshow.nfo"));
