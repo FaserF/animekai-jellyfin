@@ -485,13 +485,21 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var seasonRealVideos = ConsumetEpisodeFallbackEnricher.GetSeasonRealVideoEpisodes(writeDir);
 
                     var seenEpisodes = new HashSet<int>();
-                    foreach (var ep in info.Episodes.Where(e => seenEpisodes.Add(e.Number)))
+                    var epIndex = 0;
+                    foreach (var ep in info.Episodes)
                     {
+                        epIndex++;
                         cancellationToken.ThrowIfCancellationRequested();
-                        var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;
-                        var effectiveEpNum = ep.Number + episodeOffset;
+                        var rawEpNum = (ep.Number <= 0 && seasonNumber >= 1) ? epIndex : ep.Number;
+                        if (!seenEpisodes.Add(rawEpNum))
+                        {
+                            continue;
+                        }
+
+                        var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {rawEpNum}" : ep.Title;
+                        var effectiveEpNum = rawEpNum + episodeOffset;
                         EnrichedEpisodeMeta? epMeta = null;
-                        if (enriched?.Episodes.TryGetValue(ep.Number, out epMeta) != true && effectiveEpNum != ep.Number)
+                        if (enriched?.Episodes.TryGetValue(rawEpNum, out epMeta) != true && effectiveEpNum != rawEpNum)
                         {
                             enriched?.Episodes.TryGetValue(effectiveEpNum, out epMeta);
                         }
