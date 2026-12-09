@@ -473,7 +473,7 @@ public class AnimeController : ControllerBase
         }
         try
         {
-            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(12), cancellationToken)).ConfigureAwait(false);
+            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(25), cancellationToken)).ConfigureAwait(false);
             if (completed == remuxTask)
             {
                 var readyPath = await remuxTask.ConfigureAwait(false);
@@ -491,11 +491,24 @@ public class AnimeController : ControllerBase
         if (HttpMethods.IsHead(Request.Method))
         {
             Response.ContentType = "video/x-matroska";
+            Response.Headers["Accept-Ranges"] = "none";
             return Ok();
+        }
+
+        if (Request.Headers.TryGetValue("Range", out var rangeValues))
+        {
+            var rangeStr = rangeValues.ToString();
+            if (rangeStr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
+                !rangeStr.StartsWith("bytes=0-", StringComparison.OrdinalIgnoreCase))
+            {
+                Response.Headers["Accept-Ranges"] = "none";
+                return StatusCode(StatusCodes.Status416RangeNotSatisfiable);
+            }
         }
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";
+        Response.Headers["Accept-Ranges"] = "none";
         await MkvRemuxHelper.StreamConsumetLiveMkvAsync(consumetUrl, provider, episodeId, cat, Response.Body, _logger, cancellationToken, ytDubAudioUrl).ConfigureAwait(false);
         return new EmptyResult();
     }

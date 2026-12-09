@@ -56,4 +56,29 @@ public class ConsumetPrefetchTests
             if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
         }
     }
+
+    [Fact]
+    public void SelectNextPrefetchStrmPath_PrefetchesInlineSpecialBeforeEpisodeAndResumesAfter()
+    {
+        var candidates = new[]
+        {
+            new ConsumetStreamProvider.PrefetchCandidate("/tv/Show/Season 01/Show - S01E05.strm", 1, 5),
+            new ConsumetStreamProvider.PrefetchCandidate("/tv/Show/Season 00/Show - S00E01.strm", 0, 1, AirsBeforeSeason: 1, AirsBeforeEpisode: 6),
+            new ConsumetStreamProvider.PrefetchCandidate("/tv/Show/Season 01/Show - S01E06.strm", 1, 6),
+            new ConsumetStreamProvider.PrefetchCandidate("/tv/Show/Season 00/Show - S00E02.strm", 0, 2, AirsAfterSeason: 1),
+            new ConsumetStreamProvider.PrefetchCandidate("/tv/Show/Season 02/Show - S02E01.strm", 2, 1),
+        };
+
+        var afterEp5 = ConsumetStreamProvider.SelectNextPrefetchStrmPath(candidates, curSeason: 1, curNum: 5);
+        Assert.Equal("/tv/Show/Season 00/Show - S00E01.strm", afterEp5);
+
+        var afterSpecial1 = ConsumetStreamProvider.SelectNextPrefetchStrmPath(candidates, curSeason: 0, curNum: 1, curAirsBeforeSeason: 1, curAirsBeforeEpisode: 6);
+        Assert.Equal("/tv/Show/Season 01/Show - S01E06.strm", afterSpecial1);
+
+        var afterEp6 = ConsumetStreamProvider.SelectNextPrefetchStrmPath(candidates, curSeason: 1, curNum: 6);
+        Assert.Equal("/tv/Show/Season 00/Show - S00E02.strm", afterEp6);
+
+        var afterSpecial2 = ConsumetStreamProvider.SelectNextPrefetchStrmPath(candidates, curSeason: 0, curNum: 2, curAirsAfterSeason: 1);
+        Assert.Equal("/tv/Show/Season 02/Show - S02E01.strm", afterSpecial2);
+    }
 }

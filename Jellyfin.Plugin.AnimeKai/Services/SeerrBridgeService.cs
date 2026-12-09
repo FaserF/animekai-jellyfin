@@ -68,23 +68,71 @@ public class SeerrBridgeService
     }
 
     /// <summary>
+    /// Searches Seerr (/api/v1/search) for any movie or TV series without forcing an anime genre filter.
+    /// </summary>
+    public async Task<IReadOnlyList<AnimeDiscoverItem>> SearchMediaAsync(
+        string query,
+        string? mediaType,
+        PluginConfiguration config,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query) ||
+            string.IsNullOrWhiteSpace(config.SeerrUrl) ||
+            string.IsNullOrWhiteSpace(config.SeerrApiKey))
+        {
+            return Array.Empty<AnimeDiscoverItem>();
+        }
+
+        var endpoint = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/search?query={Uri.EscapeDataString(query)}";
+        var items = await FetchSeerrListAsync(endpoint, config, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(mediaType))
+        {
+            return items;
+        }
+
+        var expected = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv";
+        return items.FindAll(i => string.Equals(i.MediaType, expected, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Discovers movies or TV series via Seerr (/api/v1/discover/movies or /discover/tv) with full metadata.
     /// </summary>
     public async Task<IReadOnlyList<AnimeDiscoverItem>> DiscoverMediaAsync(
         string mediaType,
         PluginConfiguration config,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int page = 1,
+        string sortBy = "popularity.desc")
     {
         if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
         {
             return Array.Empty<AnimeDiscoverItem>();
         }
 
-        var endpoint = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase)
-            ? $"{config.SeerrUrl.TrimEnd('/')}/api/v1/discover/movies?sortBy=popularity.desc"
-            : $"{config.SeerrUrl.TrimEnd('/')}/api/v1/discover/tv?sortBy=popularity.desc";
+        var kind = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movies" : "tv";
+        var defaultType = kind == "movies" ? "movie" : "tv";
+        var endpoint = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/discover/{kind}?sortBy={Uri.EscapeDataString(sortBy)}&page={Math.Max(1, page)}";
 
-        return await FetchSeerrListAsync(endpoint, config, string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv", cancellationToken).ConfigureAwait(false);
+        return await FetchSeerrListAsync(endpoint, config, defaultType, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fetches TMDb/Seerr recommended titles for a watched seed item (/api/v1/movie/{id}/recommendations or /tv/{id}/recommendations).
+    /// </summary>
+    public async Task<IReadOnlyList<AnimeDiscoverItem>> GetRecommendationsAsync(
+        int tmdbId,
+        string mediaType,
+        PluginConfiguration config,
+        CancellationToken cancellationToken = default)
+    {
+        if (tmdbId <= 0 || string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
+        {
+            return Array.Empty<AnimeDiscoverItem>();
+        }
+
+        var kind = string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv";
+        var endpoint = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/{kind}/{tmdbId}/recommendations";
+        return await FetchSeerrListAsync(endpoint, config, kind, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

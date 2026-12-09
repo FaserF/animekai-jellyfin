@@ -65,6 +65,51 @@ public class RecommendationsController : ControllerBase
     }
 
     /// <summary>
+    /// Generates personalized AI or Seerr recommendations on demand via GET query parameters.
+    /// </summary>
+    [HttpGet("Generate")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<RecommendationResponse>> GenerateGet(
+        [FromQuery] Guid userId,
+        [FromQuery] string? mediaType = null,
+        [FromQuery] int count = 8,
+        [FromQuery] int? movieCount = null,
+        [FromQuery] int? seriesCount = null,
+        [FromQuery] string? source = null,
+        [FromQuery] double? minRating = null,
+        [FromQuery] int? minVoteCount = null,
+        [FromQuery] int? minYear = null,
+        [FromQuery] int? maxYear = null,
+        [FromQuery] int minEpisodes = 24,
+        [FromQuery] string? audioPreference = null,
+        [FromQuery] string? moodPrompt = null,
+        [FromQuery] bool dryRun = false,
+        CancellationToken cancellationToken = default)
+    {
+        var req = new RecommendationRequest
+        {
+            UserId = userId,
+            MediaType = mediaType ?? string.Empty,
+            Count = count,
+            MovieCount = movieCount,
+            SeriesCount = seriesCount,
+            Source = source,
+            MinRating = minRating,
+            MinVoteCount = minVoteCount,
+            MinYear = minYear,
+            MaxYear = maxYear,
+            MinEpisodes = minEpisodes,
+            AudioPreference = audioPreference ?? string.Empty,
+            MoodPrompt = moodPrompt,
+            DryRun = dryRun
+        };
+
+        return Generate(req, cancellationToken);
+    }
+
+    /// <summary>
     /// Generates personalized AI recommendations on demand for the specified user and filters.
     /// </summary>
     [HttpPost("Generate")]

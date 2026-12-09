@@ -1025,10 +1025,22 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     .Select(e =>
                     {
                         var (s, n) = ResolveSeasonAndEpisode(e);
-                        return (Path: e.Path!, Season: s, Episode: n);
+                        return new PrefetchCandidate(
+                            e.Path!,
+                            s,
+                            n,
+                            e.AirsBeforeSeasonNumber,
+                            e.AirsBeforeEpisodeNumber,
+                            e.AirsAfterSeasonNumber);
                     });
 
-                nextStrmPath = SelectNextPrefetchStrmPath(candidates, curSeason, curNum);
+                nextStrmPath = SelectNextPrefetchStrmPath(
+                    candidates,
+                    curSeason,
+                    curNum,
+                    ep.AirsBeforeSeasonNumber,
+                    ep.AirsBeforeEpisodeNumber,
+                    ep.AirsAfterSeasonNumber);
             }
 
             if (string.IsNullOrWhiteSpace(nextStrmPath) && !string.IsNullOrWhiteSpace(ep.Path))
@@ -1064,40 +1076,88 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
     internal static (int Season, int Episode) ResolveSeasonAndEpisode(Episode ep)
     {
-        var season = ep.ParentIndexNumber ?? 0;
+        var season = ep.ParentIndexNumber ?? -1;
         var num = ep.IndexNumber ?? 0;
         if (!string.IsNullOrWhiteSpace(ep.Path))
         {
             var m = System.Text.RegularExpressions.Regex.Match(ep.Path, @"S(\d{1,2})E(\d{1,3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (m.Success)
             {
-                if (season <= 0 && int.TryParse(m.Groups[1].Value, out var ps)) season = ps;
+                if (season < 0 && int.TryParse(m.Groups[1].Value, out var ps)) season = ps;
                 if (num <= 0 && int.TryParse(m.Groups[2].Value, out var pe)) num = pe;
             }
-            else if (season <= 0)
+            else if (season < 0)
             {
                 var sm = System.Text.RegularExpressions.Regex.Match(ep.Path, @"Season\s*0*(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (sm.Success && int.TryParse(sm.Groups[1].Value, out var ps)) season = ps;
             }
         }
 
-        return (season > 0 ? season : 1, num);
+        return (season >= 0 ? season : 1, num);
     }
+
+    public readonly record struct PrefetchCandidate(
+        string Path,
+        int Season,
+        int Episode,
+        int? AirsBeforeSeason = null,
+        int? AirsBeforeEpisode = null,
+        int? AirsAfterSeason = null);
 
     public static string? SelectNextPrefetchStrmPath(
         IEnumerable<(string Path, int Season, int Episode)> candidates,
         int curSeason,
         int curNum)
     {
+        return SelectNextPrefetchStrmPath(
+            candidates.Select(c => new PrefetchCandidate(c.Path, c.Season, c.Episode)),
+            curSeason,
+            curNum);
+    }
+
+    public static string? SelectNextPrefetchStrmPath(
+        IEnumerable<PrefetchCandidate> candidates,
+        int curSeason,
+        int curNum,
+        int? curAirsBeforeSeason = null,
+        int? curAirsBeforeEpisode = null,
+        int? curAirsAfterSeason = null)
+    {
+        var curKey = GetEffectivePlaybackKey(curSeason, curNum, curAirsBeforeSeason, curAirsBeforeEpisode, curAirsAfterSeason);
+        var isUnplacedSpecial = curSeason == 0 && !(curAirsBeforeSeason > 0) && !(curAirsAfterSeason > 0);
         return candidates
             .Where(c => c.Episode > 0)
-            .Where(c => curSeason == 0 ? c.Season == 0 : c.Season >= curSeason)
-            .OrderBy(c => c.Season)
-            .ThenBy(c => c.Episode)
-            .FirstOrDefault(c =>
-                (c.Season == curSeason && c.Episode > curNum) ||
-                (curSeason > 0 && c.Season > curSeason))
-            .Path;
+            .Where(c => !isUnplacedSpecial || c.Season == 0)
+            .Select(c => (Candidate: c, Key: GetEffectivePlaybackKey(c.Season, c.Episode, c.AirsBeforeSeason, c.AirsBeforeEpisode, c.AirsAfterSeason)))
+            .Where(x => x.Key.CompareTo(curKey) > 0)
+            .OrderBy(x => x.Key)
+            .Select(x => x.Candidate.Path)
+            .FirstOrDefault();
+    }
+
+    private static (int EffSeason, int EffEpisode, int SubOrder, int OrigSeason, int OrigEpisode) GetEffectivePlaybackKey(
+        int season,
+        int episode,
+        int? airsBeforeSeason,
+        int? airsBeforeEpisode,
+        int? airsAfterSeason)
+    {
+        if (season == 0)
+        {
+            if (airsBeforeSeason is > 0)
+            {
+                return (airsBeforeSeason.Value, airsBeforeEpisode ?? 1, 0, 0, episode);
+            }
+
+            if (airsAfterSeason is > 0)
+            {
+                return (airsAfterSeason.Value, int.MaxValue, 2, 0, episode);
+            }
+
+            return (0, episode, 1, 0, episode);
+        }
+
+        return (season, episode, 1, season, episode);
     }
 
     public static string? FindNextStrmOnDisk(string currentStrmPath, int curSeason, int curNum)
@@ -1109,7 +1169,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             return null;
         }
 
-        var candidates = new List<(string Path, int Season, int Episode)>();
+        var candidates = new List<PrefetchCandidate>();
         foreach (var dir in Directory.EnumerateDirectories(showDir))
         {
             var dirName = Path.GetFileName(dir);
@@ -1122,23 +1182,56 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             foreach (var file in Directory.EnumerateFiles(dir, "*.strm"))
             {
                 var em = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(file), @"S(\d{1,2})E(\d{1,3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int fs;
+                int fe;
                 if (em.Success &&
-                    int.TryParse(em.Groups[1].Value, out var fs) &&
-                    int.TryParse(em.Groups[2].Value, out var fe))
+                    int.TryParse(em.Groups[1].Value, out fs) &&
+                    int.TryParse(em.Groups[2].Value, out fe))
                 {
-                    candidates.Add((file, fs, fe));
+                    // parsed
                 }
                 else
                 {
                     var epOnly = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(file), @"(?:^|\D)(\d{1,3})(?:\D|$)");
-                    if (epOnly.Success && int.TryParse(epOnly.Groups[1].Value, out var fe2))
+                    if (!epOnly.Success || !int.TryParse(epOnly.Groups[1].Value, out fe))
                     {
-                        candidates.Add((file, dirSeason, fe2));
+                        continue;
                     }
+
+                    fs = dirSeason;
                 }
+
+                var (beforeSeason, beforeEp, afterSeason) = fs == 0 ? ReadSpecialPlacementFromNfo(file) : (null, null, null);
+                candidates.Add(new PrefetchCandidate(file, fs, fe, beforeSeason, beforeEp, afterSeason));
             }
         }
 
-        return SelectNextPrefetchStrmPath(candidates, curSeason, curNum);
+        var (curBeforeSeason, curBeforeEp, curAfterSeason) = curSeason == 0 ? ReadSpecialPlacementFromNfo(currentStrmPath) : (null, null, null);
+        return SelectNextPrefetchStrmPath(candidates, curSeason, curNum, curBeforeSeason, curBeforeEp, curAfterSeason);
+    }
+
+    private static (int? AirsBeforeSeason, int? AirsBeforeEpisode, int? AirsAfterSeason) ReadSpecialPlacementFromNfo(string strmPath)
+    {
+        try
+        {
+            var nfoPath = Path.ChangeExtension(strmPath, ".nfo");
+            if (!File.Exists(nfoPath))
+            {
+                return (null, null, null);
+            }
+
+            var text = File.ReadAllText(nfoPath);
+            int? ParseTag(string tag)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(text, $@"<{tag}>\s*(\d+)\s*</{tag}>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return m.Success && int.TryParse(m.Groups[1].Value, out var v) ? v : null;
+            }
+
+            return (ParseTag("airsbefore_season"), ParseTag("airsbefore_episode"), ParseTag("airsafter_season"));
+        }
+        catch (IOException)
+        {
+            return (null, null, null);
+        }
     }
 }

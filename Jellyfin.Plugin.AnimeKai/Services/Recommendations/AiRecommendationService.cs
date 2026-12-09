@@ -32,6 +32,8 @@ public class AiRecommendationService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<AiRecommendationService> _logger;
 
+    private readonly SeerrDiscoveryScorer _discoveryScorer;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="AiRecommendationService"/> class.
     /// </summary>
@@ -51,6 +53,7 @@ public class AiRecommendationService
         _requestService = requestService;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _discoveryScorer = new SeerrDiscoveryScorer(seerrBridge, httpClientFactory, logger);
     }
 
     /// <summary>
@@ -61,12 +64,20 @@ public class AiRecommendationService
         PluginConfiguration config,
         CancellationToken cancellationToken = default)
     {
-        var count = Math.Clamp(request.Count > 0 ? request.Count : config.RecommendationDefaultCount, 1, 20);
+        var (targetMovies, targetSeries, count) = ResolveQuotas(request, config);
         var minEpisodes = request.MinEpisodes > 0 ? request.MinEpisodes : config.RecommendationDefaultMinEpisodes;
         var audioPref = string.IsNullOrWhiteSpace(request.AudioPreference) ? config.RecommendationDefaultLanguage : request.AudioPreference;
-        var mediaType = string.IsNullOrWhiteSpace(request.MediaType)
-            ? (string.IsNullOrWhiteSpace(config.RecommendationDefaultMediaType) ? "mix_all" : config.RecommendationDefaultMediaType)
-            : request.MediaType.Trim().ToLowerInvariant();
+        var mediaType = ResolveMediaType(request, config, targetMovies, targetSeries);
+        request.MediaType = mediaType;
+
+        var source = (request.Source ?? string.Empty).Trim().ToLowerInvariant();
+        var useAi = source switch
+        {
+            "seerr" => false,
+            "ai" => true,
+            _ => config.EnableAiRecommendations
+        };
+        var allowDiscoveryFallback = source != "ai";
 
         var profile = _tasteService.BuildProfile(request.UserId, request.LibraryIds, config);
         var dismissed = _dismissalStore.GetDismissed(request.UserId);
@@ -86,67 +97,80 @@ public class AiRecommendationService
             }
         }
 
-        var trendingCandidates = config.RecommendationIncludeTrendingContext || config.RecommendationIncludeTmdbSimilar || !config.EnableAiRecommendations
-            ? await FetchDiscoveryCandidatesAsync(profile, mediaType, config, cancellationToken).ConfigureAwait(false)
-            : new List<AnimeDiscoverItem>();
+        var includeMovies = mediaType is "mix_all" or "movies" or "anime_movies" or "anime_mix" || targetMovies > 0;
+        var includeSeries = mediaType is "mix_all" or "series" or "anime_series" or "anime_mix" or "mix" || targetSeries > 0;
+
+        var scoredCandidates = !useAi || config.RecommendationIncludeTrendingContext || config.RecommendationIncludeTmdbSimilar
+            ? await _discoveryScorer.FetchCandidatesAsync(profile, mediaType, includeMovies, includeSeries, config, cancellationToken).ConfigureAwait(false)
+            : new List<ScoredDiscoveryCandidate>();
 
         List<RecommendationItem> items;
         string modelUsed;
 
-        if (config.EnableAiRecommendations)
+        if (useAi)
         {
             try
             {
                 var (systemPrompt, userPrompt) = BuildPrompts(
                     profile,
                     dismissed,
-                    trendingCandidates.Select(t => t.Title).ToList(),
+                    scoredCandidates.Select(t => t.Item.Title).ToList(),
                     Math.Min(count + 5, 25),
                     mediaType,
                     minEpisodes,
                     audioPref,
                     request.MoodPrompt,
-                    request.MinYear ?? config.RecommendationMinYear);
+                    request.MinYear ?? config.RecommendationMinYear,
+                    request.MovieCount.HasValue || request.SeriesCount.HasValue ? targetMovies : null,
+                    request.MovieCount.HasValue || request.SeriesCount.HasValue ? targetSeries : null);
 
                 var rawContent = await _chatClient.CompleteAsync(config, systemPrompt, userPrompt, cancellationToken).ConfigureAwait(false);
                 var parsedItems = ParseRecommendations(rawContent)
-                    .Where(item => !string.IsNullOrWhiteSpace(item.Title) && !IsExcluded(item.Title, excludedSet))
+                    .Where(item => !string.IsNullOrWhiteSpace(item.Title) && !IsTitleExcluded(item.Title, excludedSet))
                     .Take(count * 2)
                     .ToList();
                 modelUsed = string.IsNullOrWhiteSpace(config.OmniRouteModel) ? "chat-cascade" : config.OmniRouteModel;
 
-                var enrichTasks = parsedItems.Select(item => EnrichItemAsync(item, config, cancellationToken)).ToList();
+                var enrichTasks = parsedItems.Select(item => EnrichItemAsync(item, mediaType, config, cancellationToken)).ToList();
                 await Task.WhenAll(enrichTasks).ConfigureAwait(false);
 
-                items = parsedItems
-                    .Where(item => PassesFilters(item, request, config))
-                    .Take(count)
-                    .ToList();
+                var filtered = parsedItems.Where(item => PassesFilters(item, request, config)).ToList();
+                items = SelectWithQuotas(filtered, request, targetMovies, targetSeries, count);
 
                 // Top up with TMDb/Seerr Similar & Discover if AI returned fewer passing items
-                if (items.Count < count && trendingCandidates.Count > 0)
+                if (allowDiscoveryFallback && items.Count < count && scoredCandidates.Count > 0)
                 {
                     var existing = new HashSet<string>(items.Select(i => i.Title), StringComparer.OrdinalIgnoreCase);
-                    var fallback = BuildDiscoveryFallback(trendingCandidates, excludedSet, existing, request, config, count - items.Count);
+                    var remMovies = Math.Max(0, targetMovies - items.Count(i => string.Equals(i.MediaType, "movie", StringComparison.OrdinalIgnoreCase)));
+                    var remSeries = Math.Max(0, targetSeries - items.Count(i => !string.Equals(i.MediaType, "movie", StringComparison.OrdinalIgnoreCase)));
+                    var fallback = SeerrDiscoveryScorer.SelectFallbackItems(
+                        scoredCandidates,
+                        excludedSet,
+                        existing,
+                        request,
+                        config,
+                        remMovies,
+                        remSeries,
+                        count - items.Count);
                     items.AddRange(fallback);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "OmniRoute AI recommendation failed; falling back to TMDb/Seerr discovery.");
-                if (trendingCandidates.Count == 0)
+                if (scoredCandidates.Count == 0)
                 {
-                    trendingCandidates = await FetchDiscoveryCandidatesAsync(profile, mediaType, config, cancellationToken).ConfigureAwait(false);
+                    scoredCandidates = await _discoveryScorer.FetchCandidatesAsync(profile, mediaType, includeMovies, includeSeries, config, cancellationToken).ConfigureAwait(false);
                 }
 
-                items = BuildDiscoveryFallback(trendingCandidates, excludedSet, null, request, config, count);
+                items = SeerrDiscoveryScorer.SelectFallbackItems(scoredCandidates, excludedSet, null, request, config, targetMovies, targetSeries, count);
                 modelUsed = "tmdb-seerr-fallback";
             }
         }
         else
         {
-            items = BuildDiscoveryFallback(trendingCandidates, excludedSet, null, request, config, count);
-            modelUsed = "tmdb-seerr-only (AI disabled)";
+            items = SeerrDiscoveryScorer.SelectFallbackItems(scoredCandidates, excludedSet, null, request, config, targetMovies, targetSeries, count);
+            modelUsed = source == "seerr" ? "tmdb-seerr" : "tmdb-seerr-only (AI disabled)";
         }
 
         return new RecommendationResponse
@@ -283,7 +307,9 @@ public class AiRecommendationService
         int minEpisodes,
         string audioPref,
         string? moodPrompt,
-        int minYear = 0)
+        int minYear = 0,
+        int? movieQuota = null,
+        int? seriesQuota = null)
     {
         var systemPrompt =
             "You are an expert film, TV series, and anime curator. Analyze the user's Jellyfin watch history and return ONLY a valid JSON array of objects (no markdown prose outside JSON). " +
@@ -293,7 +319,11 @@ public class AiRecommendationService
         var sb = new StringBuilder();
         sb.AppendLine($"Return exactly {count} recommendations for user '{profile.Username}'.");
         sb.AppendLine($"Media type filter: {mediaType}.");
-        if (string.Equals(mediaType, "mix_all", StringComparison.OrdinalIgnoreCase))
+        if (movieQuota.HasValue || seriesQuota.HasValue)
+        {
+            sb.AppendLine($"STRICT QUOTA: Return {movieQuota ?? 0} movies (mediaType=\"movie\") and {seriesQuota ?? 0} series (mediaType=\"series\").");
+        }
+        else if (string.Equals(mediaType, "mix_all", StringComparison.OrdinalIgnoreCase))
         {
             sb.AppendLine("IMPORTANT: Provide a balanced mix of Live-Action TV Series, Live-Action Movies, and Anime (at least 40% non-anime Live-Action if available) matching the user's taste for gripping storytelling and high production value.");
         }
@@ -382,6 +412,24 @@ public class AiRecommendationService
     /// </summary>
     public static bool PassesFilters(RecommendationItem item, RecommendationRequest request, PluginConfiguration config)
     {
+        var scope = (request.MediaType ?? string.Empty).Trim().ToLowerInvariant();
+        var itemType = string.Equals(item.MediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "series";
+        if (scope is "movies" or "anime_movies" && itemType != "movie")
+        {
+            return false;
+        }
+
+        if (scope is "series" or "anime_series" && itemType != "series")
+        {
+            return false;
+        }
+
+        if (scope is "anime_movies" or "anime_series" or "anime_mix" && !item.IsAnime &&
+            !string.Equals(item.OriginalLanguage, "ja", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         var minRating = request.MinRating ?? config.RecommendationMinRating;
         if (minRating > 0 && item.Rating.HasValue && item.Rating.Value < minRating)
         {
@@ -432,205 +480,89 @@ public class AiRecommendationService
         return true;
     }
 
-    private async Task<List<AnimeDiscoverItem>> FetchDiscoveryCandidatesAsync(
-        UserTasteProfile profile,
-        string mediaScope,
-        PluginConfiguration config,
-        CancellationToken cancellationToken)
+    private static (int TargetMovies, int TargetSeries, int TotalCount) ResolveQuotas(RecommendationRequest request, PluginConfiguration config)
     {
-        var results = new List<AnimeDiscoverItem>();
-        var includeMovies = mediaScope is "mix_all" or "movies" or "anime_movies" or "anime_mix";
-        var includeSeries = mediaScope is "mix_all" or "series" or "anime_series" or "anime_mix" or "mix";
-        var includeAnime = mediaScope is "mix_all" or "anime_series" or "anime_movies" or "anime_mix" or "mix";
-
-        if (config.RecommendationIncludeTmdbSimilar && profile.SeedTmdbItems.Count > 0)
+        if (request.MovieCount.HasValue || request.SeriesCount.HasValue)
         {
-            var animeOnly = mediaScope is "anime_series" or "anime_movies" or "anime_mix";
-            var seeds = profile.SeedTmdbItems.Where(s =>
-                (string.Equals(s.MediaType, "movie", StringComparison.OrdinalIgnoreCase) && includeMovies) ||
-                (!string.Equals(s.MediaType, "movie", StringComparison.OrdinalIgnoreCase) && includeSeries));
-
-            foreach (var seed in seeds.Take(4))
-            {
-                try
-                {
-                    var similar = await _seerrBridge.GetSimilarAsync(seed.TmdbId, seed.MediaType, config, cancellationToken).ConfigureAwait(false);
-                    results.AddRange(similar.Where(s =>
-                        !s.AlreadyInSeerr &&
-                        (!animeOnly || string.Equals(s.OriginalLanguage, "ja", StringComparison.OrdinalIgnoreCase))));
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    _logger.LogDebug(ex, "Seerr similar fetch failed for {Title}", seed.Title);
-                }
-            }
+            var movies = Math.Clamp(request.MovieCount ?? 0, 0, 20);
+            var series = Math.Clamp(request.SeriesCount ?? 0, 0, 20);
+            var total = Math.Clamp(movies + series, 1, 20);
+            return (movies, series, total);
         }
 
-        if (includeMovies && mediaScope is not "anime_movies")
-        {
-            results.AddRange((await _seerrBridge.DiscoverMediaAsync("movie", config, cancellationToken).ConfigureAwait(false)).Where(m => !m.AlreadyInSeerr));
-        }
-
-        if (includeSeries && mediaScope is not "anime_series")
-        {
-            results.AddRange((await _seerrBridge.DiscoverMediaAsync("tv", config, cancellationToken).ConfigureAwait(false)).Where(t => !t.AlreadyInSeerr));
-        }
-
-        if (includeAnime)
-        {
-            var jikanAdded = false;
-            try
-            {
-                var client = _httpClientFactory.CreateClient();
-                client.Timeout = TimeSpan.FromSeconds(25);
-                using var resp = await client.GetAsync("https://api.jikan.moe/v4/top/anime?filter=airing&limit=20", cancellationToken).ConfigureAwait(false);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var el in data.EnumerateArray())
-                        {
-                            var title = el.TryGetProperty("title_english", out var te) && te.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(te.GetString())
-                                ? te.GetString()!
-                                : (el.TryGetProperty("title", out var t) ? t.GetString() ?? string.Empty : string.Empty);
-                            if (string.IsNullOrWhiteSpace(title))
-                            {
-                                continue;
-                            }
-
-                            var malId = el.TryGetProperty("mal_id", out var idEl) ? idEl.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture) : title;
-                            double? score = el.TryGetProperty("score", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null;
-                            int? year = el.TryGetProperty("year", out var yr) && yr.ValueKind == JsonValueKind.Number ? yr.GetInt32() : null;
-                            string? synopsis = el.TryGetProperty("synopsis", out var syn) && syn.ValueKind == JsonValueKind.String ? syn.GetString() : null;
-                            results.Add(new AnimeDiscoverItem(malId, title, synopsis, null, score, year, "jikan", SeerrBridgeService.ToSlug(title), MediaType: "tv", OriginalLanguage: "ja"));
-                            jikanAdded = true;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                _logger.LogDebug(ex, "Jikan trending anime fetch failed.");
-            }
-
-            if (!jikanAdded)
-            {
-                try
-                {
-                    var discovered = await _seerrBridge.DiscoverAnimeAsync(null, config, cancellationToken).ConfigureAwait(false);
-                    results.AddRange(discovered.Where(d => !d.AlreadyInSeerr && string.Equals(d.OriginalLanguage, "ja", StringComparison.OrdinalIgnoreCase)));
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    _logger.LogDebug(ex, "Seerr/Jikan trending discovery failed.");
-                }
-            }
-        }
-
-        if (includeAnime && !string.IsNullOrWhiteSpace(config.ConsumetApiUrl) && !config.ConsumetApiUrl.Contains("api.consumet.org", StringComparison.OrdinalIgnoreCase))
-        {
-            try
-            {
-                var baseUrl = config.ConsumetApiUrl.TrimEnd('/') + "/";
-                var provider = string.IsNullOrWhiteSpace(config.ConsumetProvider) ? "gogoanime" : config.ConsumetProvider.ToLowerInvariant();
-                var client = _httpClientFactory.CreateClient();
-                client.Timeout = TimeSpan.FromSeconds(15);
-                var slugs = await ConsumetTrendingHelper.FetchTrendingSlugsAsync(
-                    client,
-                    baseUrl,
-                    provider,
-                    config.ConsumetTrendingFeed,
-                    Math.Clamp(config.ConsumetTrendingLimit, 5, 25),
-                    _logger,
-                    cancellationToken).ConfigureAwait(false);
-
-                foreach (var slug in slugs)
-                {
-                    var readable = System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('-', ' '));
-                    if (!results.Any(r => string.Equals(r.Title, readable, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        results.Add(new AnimeDiscoverItem(slug, readable, null, null, null, null, "consumet", slug));
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                _logger.LogDebug(ex, "Consumet trending slug fetch failed.");
-            }
-        }
-
-        return results.DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        var count = Math.Clamp(request.Count > 0 ? request.Count : config.RecommendationDefaultCount, 1, 20);
+        return (count, count, count);
     }
 
-    private static List<RecommendationItem> BuildDiscoveryFallback(
-        IReadOnlyList<AnimeDiscoverItem> candidates,
-        HashSet<string> excludedSet,
-        HashSet<string>? alreadySelected,
-        RecommendationRequest request,
-        PluginConfiguration config,
-        int count)
+    private static string ResolveMediaType(RecommendationRequest request, PluginConfiguration config, int targetMovies, int targetSeries)
     {
-        var result = new List<RecommendationItem>();
-        foreach (var c in candidates.OrderByDescending(x => x.Rating ?? 0).ThenByDescending(x => x.VoteCount ?? 0))
+        if (request.MovieCount.HasValue || request.SeriesCount.HasValue)
         {
-            if (result.Count >= count)
+            if (targetMovies > 0 && targetSeries == 0)
+            {
+                return string.Equals(request.MediaType, "anime_movies", StringComparison.OrdinalIgnoreCase) ? "anime_movies" : "movies";
+            }
+
+            if (targetSeries > 0 && targetMovies == 0)
+            {
+                return string.Equals(request.MediaType, "anime_series", StringComparison.OrdinalIgnoreCase) ? "anime_series" : "series";
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.MediaType))
+            {
+                return request.MediaType.Trim().ToLowerInvariant();
+            }
+
+            return "mix_all";
+        }
+
+        return string.IsNullOrWhiteSpace(request.MediaType)
+            ? (string.IsNullOrWhiteSpace(config.RecommendationDefaultMediaType) ? "mix_all" : config.RecommendationDefaultMediaType)
+            : request.MediaType.Trim().ToLowerInvariant();
+    }
+
+    private static List<RecommendationItem> SelectWithQuotas(
+        List<RecommendationItem> candidates,
+        RecommendationRequest request,
+        int targetMovies,
+        int targetSeries,
+        int totalCount)
+    {
+        if (!request.MovieCount.HasValue && !request.SeriesCount.HasValue)
+        {
+            return candidates.Take(totalCount).ToList();
+        }
+
+        var selected = new List<RecommendationItem>();
+        var moviesAdded = 0;
+        var seriesAdded = 0;
+        foreach (var item in candidates)
+        {
+            if (selected.Count >= totalCount)
             {
                 break;
             }
 
-            if (string.IsNullOrWhiteSpace(c.Title) || IsExcluded(c.Title, excludedSet) || (alreadySelected != null && alreadySelected.Contains(c.Title.Trim())))
+            var isMovie = string.Equals(item.MediaType, "movie", StringComparison.OrdinalIgnoreCase);
+            if (isMovie && moviesAdded < targetMovies)
             {
-                continue;
+                selected.Add(item);
+                moviesAdded++;
             }
-
-            var itemType = string.Equals(c.MediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "series";
-            var scope = (request.MediaType ?? "mix").Trim().ToLowerInvariant();
-            if ((scope is "anime_series" or "series") && itemType == "movie")
+            else if (!isMovie && seriesAdded < targetSeries)
             {
-                continue;
-            }
-            if ((scope is "anime_movies" or "movies") && itemType == "series")
-            {
-                continue;
-            }
-
-            var isAnime = (c.GenreIds != null && c.GenreIds.Contains(16)) || string.Equals(c.Source, "jikan", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Source, "consumet", StringComparison.OrdinalIgnoreCase);
-            var mappedGenres = MapTmdbGenreIds(c.GenreIds);
-            var item = new RecommendationItem
-            {
-                Title = c.Title,
-                Year = c.Year,
-                MediaType = itemType,
-                AudioInfo = isAnime ? "Anime / Stream" : "TMDb / Seerr",
-                Reason = string.IsNullOrWhiteSpace(c.Overview)
-                    ? $"Recommended from {c.Source} based on your watch history."
-                    : (c.Overview.Length > 180 ? c.Overview[..180] + "..." : c.Overview),
-                PosterUrl = c.PosterUrl,
-                Rating = c.Rating,
-                VoteCount = c.VoteCount,
-                OriginalLanguage = c.OriginalLanguage,
-                Genres = mappedGenres,
-                IsAnime = isAnime,
-                MetadataSource = c.Source,
-                TmdbId = string.Equals(c.Source, "seerr", StringComparison.OrdinalIgnoreCase) && int.TryParse(c.Id, out var id) ? id : null,
-                Slug = string.IsNullOrWhiteSpace(c.Slug) ? SeerrBridgeService.ToSlug(c.Title) : c.Slug
-            };
-
-            if (PassesFilters(item, request, config))
-            {
-                result.Add(item);
+                selected.Add(item);
+                seriesAdded++;
             }
         }
 
-        return result;
+        return selected;
     }
 
     /// <summary>
     /// Normalizes a title for fuzzy owned/dismissed matching (strips trailing year and punctuation).
     /// </summary>
-    private static List<string> MapTmdbGenreIds(IReadOnlyList<int>? genreIds)
+    internal static List<string> MapTmdbGenreIds(IReadOnlyList<int>? genreIds)
     {
         if (genreIds == null || genreIds.Count == 0)
         {
@@ -709,7 +641,7 @@ public class AiRecommendationService
             System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
     }
 
-    private static bool IsExcluded(string title, HashSet<string> excludedNormalized)
+    internal static bool IsTitleExcluded(string title, HashSet<string> excludedNormalized)
     {
         var key = NormalizeTitleKey(title);
         if (string.IsNullOrEmpty(key) || excludedNormalized.Contains(key))
@@ -721,11 +653,20 @@ public class AiRecommendationService
         return !string.IsNullOrEmpty(baseKey) && excludedNormalized.Contains(baseKey);
     }
 
-    private async Task EnrichItemAsync(RecommendationItem item, PluginConfiguration config, CancellationToken cancellationToken)
+    private async Task EnrichItemAsync(RecommendationItem item, string mediaScope, PluginConfiguration config, CancellationToken cancellationToken)
     {
         try
         {
-            var matches = await _seerrBridge.DiscoverAnimeAsync(item.Title, config, cancellationToken).ConfigureAwait(false);
+            var isAnimeScope = mediaScope is "anime_series" or "anime_movies" or "anime_mix" ||
+                               item.Genres.Any(g => g.Contains("anime", StringComparison.OrdinalIgnoreCase));
+            var expectedMediaType = string.Equals(item.MediaType, "movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv";
+            var matches = isAnimeScope
+                ? await _seerrBridge.DiscoverAnimeAsync(item.Title, config, cancellationToken).ConfigureAwait(false)
+                : await _seerrBridge.SearchMediaAsync(item.Title, expectedMediaType, config, cancellationToken).ConfigureAwait(false);
+            if (matches.Count == 0 && !isAnimeScope)
+            {
+                matches = await _seerrBridge.DiscoverAnimeAsync(item.Title, config, cancellationToken).ConfigureAwait(false);
+            }
             var best = matches.FirstOrDefault(m => string.Equals(m.Title, item.Title, StringComparison.OrdinalIgnoreCase))
                 ?? matches.FirstOrDefault();
 
