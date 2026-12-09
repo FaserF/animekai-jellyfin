@@ -116,12 +116,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     return;
                 }
 
+                // Universal trending filter: skip obscure unsubscribed entries with random hex-ID suffixes (e.g. "*-b0061-1234", "*-75efc-5678")
                 if (!subscribedSet.Contains(showSlug) &&
-                    (showSlug.StartsWith("megazone-23", StringComparison.OrdinalIgnoreCase) ||
-                     showSlug.StartsWith("elf-17", StringComparison.OrdinalIgnoreCase) ||
-                     showSlug.StartsWith("ulysses-31", StringComparison.OrdinalIgnoreCase) ||
-                     showSlug.StartsWith("mad-bull-34", StringComparison.OrdinalIgnoreCase) ||
-                     showSlug.StartsWith("take-us-home", StringComparison.OrdinalIgnoreCase)))
+                    System.Text.RegularExpressions.Regex.IsMatch(showSlug, @"-[0-9a-f]{5}-\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 {
                     return;
                 }
