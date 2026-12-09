@@ -116,10 +116,20 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     return;
                 }
 
-                // Universal trending filter: skip obscure unsubscribed entries with random hex-ID suffixes (e.g. "*-b0061-1234", "*-75efc-5678")
+                // Universal trending filter: skip obscure unsubscribed entries with random hex-ID suffixes (e.g. "*-b0061", "*-b0061-1234", "*-75efc")
                 if (!subscribedSet.Contains(showSlug) &&
-                    System.Text.RegularExpressions.Regex.IsMatch(showSlug, @"-[0-9a-f]{5}-\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    System.Text.RegularExpressions.Regex.IsMatch(showSlug, @"-[0-9a-f]{5}(?:-\d+)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 {
+                    return;
+                }
+
+                // Permanent blocklist filter
+                var excludedTokens = (config.ConsumetExcludedShows ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (!subscribedSet.Contains(showSlug) &&
+                    excludedTokens.Any(tok => showSlug.Contains(tok, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _logger.LogInformation("Skipping excluded show slug {Slug} (matched ConsumetExcludedShows).", showSlug);
                     return;
                 }
 
@@ -174,6 +184,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     }
 
                     var rawShowTitle = info.GetPrimaryTitle();
+                    if (!subscribedSet.Contains(showSlug) &&
+                        excludedTokens.Any(tok => rawShowTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _logger.LogInformation("Skipping excluded show {Title} ({Slug}) (matched ConsumetExcludedShows).", rawShowTitle, showSlug);
+                        return;
+                    }
+
                     var specialSynced = await AnimeStorageMigration.TrySyncSpecialsToExistingSeriesAsync(
                         _libraryManager,
                         info,
@@ -467,7 +484,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     var writeDir = targetSeasonDir;
                     var seasonRealVideos = ConsumetEpisodeFallbackEnricher.GetSeasonRealVideoEpisodes(writeDir);
 
-                    foreach (var ep in info.Episodes)
+                    var seenEpisodes = new HashSet<int>();
+                    foreach (var ep in info.Episodes.Where(e => seenEpisodes.Add(e.Number)))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         var rawEpTitle = string.IsNullOrWhiteSpace(ep.Title) ? $"Episode {ep.Number}" : ep.Title;

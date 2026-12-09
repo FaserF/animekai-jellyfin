@@ -21,7 +21,7 @@ internal static class AnimeSeasonMapper
         @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SpecialSuffixRegex = new(
-        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Episode\s+0.*)$",
+        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Episode\s+\d+.*|Small\s+Theater.*|Ple\s+Ple\s+Pleiades.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset, bool IsSpecial) ResolveDynamicMapping(
@@ -102,23 +102,20 @@ internal static class AnimeSeasonMapper
             }
         }
 
-        // 3b. Dynamic Roman numeral / 'R' sequel suffix (e.g. "... R", "... II", "... III") when base folder exists
+        // 3b. Dynamic Roman numeral / 'R' sequel suffix (e.g. "... R", "... II", "... III")
         var sequelMatch = Regex.Match(workingTitle, @"^(?<base>.+?)(?::\s*|\s+)(?<seq>R|II|III|IV)\s*$", RegexOptions.IgnoreCase);
         if (sequelMatch.Success)
         {
             var baseCandidate = sequelMatch.Groups["base"].Value.Trim();
-            var matchedBase = MatchExistingFolderName(baseCandidate, existingTvRoots);
-            if (!string.IsNullOrWhiteSpace(matchedBase))
+            var matchedBase = MatchExistingFolderName(baseCandidate, existingTvRoots) ?? baseCandidate;
+            var seqNum = sequelMatch.Groups["seq"].Value.ToUpperInvariant() switch
             {
-                var seqNum = sequelMatch.Groups["seq"].Value.ToUpperInvariant() switch
-                {
-                    "R" or "II" => 2,
-                    "III" => 3,
-                    "IV" => 4,
-                    _ => 2
-                };
-                return (matchedBase, seqNum, epOffset, false);
-            }
+                "R" or "II" => 2,
+                "III" => 3,
+                "IV" => 4,
+                _ => 2
+            };
+            return (matchedBase, seqNum, epOffset, false);
         }
 
         // 4. Direct match against AniList PARENT/PREQUEL TV title or AniZip TVDB/TMDB ID when title differs from Season 1

@@ -376,6 +376,16 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public int ConsumetMaxTrendingEpisodes { get; set; } = 150;
 
     /// <summary>
+    /// Gets or sets the minimum release year for auto-synced trending series (default: 2012, 0 = any).
+    /// </summary>
+    public int ConsumetMinYear { get; set; } = 2012;
+
+    /// <summary>
+    /// Gets or sets a comma-separated blocklist of slugs or title substrings to permanently ignore during auto-sync.
+    /// </summary>
+    public string ConsumetExcludedShows { get; set; } = "elf-17,mad-bull-34,megazone-23,take-us-home,pokemon-the-first-movie";
+
+    /// <summary>
     /// Gets or sets the maximum episodes synced per series (0 = unlimited). When &gt; 0, only the newest N episodes are synced.
     /// </summary>
     public int ConsumetMaxEpisodesPerSeries { get; set; }

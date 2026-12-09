@@ -290,6 +290,8 @@
                             <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetTrendingLimit">Trending Max Titles</label><input is="emby-input" type="number" id="txtConsumetTrendingLimit" min="1" max="40" class="emby-input" /></div>
                             <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetTrendingGraceDays">Trending Retention Grace Days</label><input is="emby-input" type="number" id="txtConsumetTrendingGraceDays" min="0" max="90" class="emby-input" /></div>
                             <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetMaxTrendingEpisodes">Max Episodes for Auto-Trending (0 = Unlimited)</label><input is="emby-input" type="number" id="txtConsumetMaxTrendingEpisodes" min="0" max="5000" class="emby-input" /><div class="fieldDescription">Skips non-subscribed trending series with more than N episodes (e.g. Case Closed) to keep Jellyfin fast.</div></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetMinYear">Min Release Year for Auto-Trending (0 = Any)</label><input is="emby-input" type="number" id="txtConsumetMinYear" min="0" max="2100" class="emby-input" /><div class="fieldDescription">Skips non-subscribed trending series released before this year (default: 2012).</div></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetExcludedShows">Excluded / Ignored Shows (comma-separated slugs or titles)</label><input is="emby-input" type="text" id="txtConsumetExcludedShows" class="emby-input" placeholder="elf-17,mad-bull-34,megazone-23" /><div class="fieldDescription">Permanently ignores matching shows during auto-sync.</div></div>
                             <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtConsumetMaxEpisodesPerSeries">Max Episodes per Series (0 = Unlimited)</label><input is="emby-input" type="number" id="txtConsumetMaxEpisodesPerSeries" min="0" max="5000" class="emby-input" /><div class="fieldDescription">Optional hard cap per series; when &gt; 0 only the newest N episodes are synced.</div></div>
                         </div>
                     </div>
@@ -769,6 +771,8 @@
                     page.querySelector("#txtConsumetTrendingLimit").value = config.ConsumetTrendingLimit || 10;
                     page.querySelector("#txtConsumetTrendingGraceDays").value = config.ConsumetTrendingGraceDays !== undefined ? config.ConsumetTrendingGraceDays : 7;
                     page.querySelector("#txtConsumetMaxTrendingEpisodes").value = config.ConsumetMaxTrendingEpisodes !== undefined ? config.ConsumetMaxTrendingEpisodes : 150;
+                    page.querySelector("#txtConsumetMinYear").value = config.ConsumetMinYear !== undefined ? config.ConsumetMinYear : 2012;
+                    page.querySelector("#txtConsumetExcludedShows").value = config.ConsumetExcludedShows || "";
                     page.querySelector("#txtConsumetMaxEpisodesPerSeries").value = config.ConsumetMaxEpisodesPerSeries !== undefined ? config.ConsumetMaxEpisodesPerSeries : 0;
 
                     // Seerr
@@ -976,6 +980,9 @@
                         config.ConsumetTrendingGraceDays = isNaN(graceVal) ? 7 : graceVal;
                         var maxTrendEpVal = parseInt(page.querySelector("#txtConsumetMaxTrendingEpisodes").value, 10);
                         config.ConsumetMaxTrendingEpisodes = isNaN(maxTrendEpVal) ? 150 : maxTrendEpVal;
+                        var minYearVal = parseInt(page.querySelector("#txtConsumetMinYear").value, 10);
+                        config.ConsumetMinYear = isNaN(minYearVal) ? 2012 : minYearVal;
+                        config.ConsumetExcludedShows = page.querySelector("#txtConsumetExcludedShows").value.trim();
                         var maxEpVal = parseInt(page.querySelector("#txtConsumetMaxEpisodesPerSeries").value, 10);
                         config.ConsumetMaxEpisodesPerSeries = isNaN(maxEpVal) ? 0 : maxEpVal;
 
