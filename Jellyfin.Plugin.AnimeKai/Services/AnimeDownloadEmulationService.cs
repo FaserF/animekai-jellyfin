@@ -280,7 +280,7 @@ public class AnimeDownloadEmulationService
                 var scanRoot = payload.IsMovie
                     ? AnimeStorageLinker.ResolveMoviesStorageRoot(storageRoot)
                     : AnimeStorageLinker.ResolveTvStorageRoot(storageRoot);
-                TriggerTargetedScan(Path.Combine(scanRoot, Sanitize(payload.ShowTitle)));
+                TriggerTargetedScan(ResolveShowDirectory(scanRoot, payload.ShowTitle, payload.ShowSlug));
             }
             else
             {
@@ -289,7 +289,7 @@ public class AnimeDownloadEmulationService
             var typedRoot = payload.IsMovie
                 ? AnimeStorageLinker.ResolveMoviesStorageRoot(storageRoot)
                 : AnimeStorageLinker.ResolveTvStorageRoot(storageRoot);
-            job.StoragePath = Path.Combine(typedRoot, Sanitize(payload.ShowTitle));
+            job.StoragePath = ResolveShowDirectory(typedRoot, payload.ShowTitle, payload.ShowSlug);
             job.Status = "Completed";
             job.CompletedUtc = DateTime.UtcNow;
         }
@@ -327,6 +327,33 @@ public class AnimeDownloadEmulationService
         {
             return null;
         }
+    }
+
+    private static string ResolveShowDirectory(string root, string showTitle, string? showSlug)
+    {
+        var direct = Path.Combine(root, Sanitize(showTitle));
+        if (Directory.Exists(direct) || !Directory.Exists(root))
+        {
+            return direct;
+        }
+
+        static string Normalize(string value) =>
+            new string(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+        var targetTitle = Normalize(showTitle);
+        var targetSlug = string.IsNullOrWhiteSpace(showSlug) ? string.Empty : Normalize(showSlug);
+
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            var normDir = Normalize(Path.GetFileName(dir));
+            if ((!string.IsNullOrEmpty(targetTitle) && normDir == targetTitle) ||
+                (!string.IsNullOrEmpty(targetSlug) && normDir == targetSlug))
+            {
+                return dir;
+            }
+        }
+
+        return direct;
     }
 
     private static string Sanitize(string name)
