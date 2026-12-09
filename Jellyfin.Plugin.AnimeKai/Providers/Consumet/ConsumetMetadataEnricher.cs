@@ -160,6 +160,39 @@ internal static class ConsumetMetadataEnricher
                 {
                     selectedMedia = await QueryBestAniListMediaAsync(httpClient, alt, preferredYear, expectMovie, cancellationToken).ConfigureAwait(false);
                 }
+
+                // Movie fallback: retry subtitle after "movie"/":"/"-" or trailing two words (e.g. Donghua Pinyin titles like "Sword Dao Chen Xin" -> "Chen Xin")
+                if (!selectedMedia.HasValue && expectMovie)
+                {
+                    var subtitle = Regex.Replace(cleanTitle, @"^.*?(?:\bmovie\b\s*[:-]*\s*|:\s+|\s+-\s+)", string.Empty, RegexOptions.IgnoreCase).Trim();
+                    var candidates = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(subtitle) && !string.Equals(subtitle, cleanTitle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        candidates.Add(subtitle);
+                    }
+
+                    var words = cleanTitle.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (words.Length >= 3)
+                    {
+                        candidates.Add($"{words[^2]} {words[^1]}");
+                    }
+
+                    foreach (var cand in candidates)
+                    {
+                        var probed = await QueryBestAniListMediaAsync(httpClient, cand, preferredYear, expectMovie: true, cancellationToken).ConfigureAwait(false);
+                        if (probed.HasValue)
+                        {
+                            var candTokens = cand.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            var tObj = probed.Value.TryGetProperty("title", out var ptEl) ? ptEl : default;
+                            var allTitles = $"{GetStr(tObj, "english")} {GetStr(tObj, "romaji")}".ToLowerInvariant();
+                            if (candTokens.All(tok => tok.Length >= 2 && allTitles.Contains(tok, StringComparison.Ordinal)))
+                            {
+                                selectedMedia = probed;
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             if (!selectedMedia.HasValue)
