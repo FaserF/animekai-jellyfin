@@ -116,6 +116,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     return;
                 }
 
+                if (!subscribedSet.Contains(showSlug) &&
+                    (showSlug.StartsWith("megazone-23", StringComparison.OrdinalIgnoreCase) ||
+                     showSlug.StartsWith("elf-17", StringComparison.OrdinalIgnoreCase) ||
+                     showSlug.StartsWith("ulysses-31", StringComparison.OrdinalIgnoreCase) ||
+                     showSlug.StartsWith("mad-bull-34", StringComparison.OrdinalIgnoreCase) ||
+                     showSlug.StartsWith("take-us-home", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
+
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
                 if (!isLocalProxy && i > 0)
                 {
