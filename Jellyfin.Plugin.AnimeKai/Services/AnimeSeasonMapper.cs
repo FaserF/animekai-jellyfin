@@ -15,7 +15,7 @@ internal static class AnimeSeasonMapper
 {
     private static readonly Regex SpecialEpisodeRegex = new(@"S00E(\d{1,3})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SeasonSuffixRegex = new(
-        @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)?\s+Season|(?<word>Second|Third|Fourth|Fifth)\s+Season|Series\s+(?<num>\d+))\s*$",
+        @"^(?<base>.+?)(?::\s*|\s+)(?:Season\s+(?<num>\d+)|(?<num>\d+)(?:nd|rd|th)?\s+Season|(?<word>Second|Third|Fourth|Fifth)\s+Season|Series\s+(?<num>\d+))(?:\s+\d+)?\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex PartSuffixRegex = new(
         @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
