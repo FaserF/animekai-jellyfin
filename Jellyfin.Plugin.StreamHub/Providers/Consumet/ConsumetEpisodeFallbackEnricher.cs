@@ -553,6 +553,48 @@ internal static class ConsumetEpisodeFallbackEnricher
         }
     }
 
+    /// <summary>
+    /// Removes stale duplicate movie pointers (.strm + sibling .nfo) from a movie folder so only the
+    /// canonical file name stays behind. Raw provider titles and slug-based names otherwise accumulate
+    /// one extra copy on every sync and show up as duplicate movies in Jellyfin.
+    /// </summary>
+    internal static void CleanupDuplicateMovieFiles(string movieDir, string keepFileNameBase)
+    {
+        if (string.IsNullOrWhiteSpace(movieDir) || string.IsNullOrWhiteSpace(keepFileNameBase) || !Directory.Exists(movieDir))
+        {
+            return;
+        }
+
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            $"{keepFileNameBase}.strm",
+            $"{keepFileNameBase} - [English (Dub)].strm",
+            $"{keepFileNameBase} - [Japanese (Sub)].strm",
+            "movie.strm",
+            "trailer.strm"
+        };
+
+        foreach (var strm in Directory.EnumerateFiles(movieDir, "*.strm"))
+        {
+            var name = Path.GetFileName(strm);
+            if (allowed.Contains(name))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(strm);
+                var nfo = Path.ChangeExtension(strm, ".nfo");
+                if (File.Exists(nfo)) File.Delete(nfo);
+            }
+            catch (Exception)
+            {
+                // Ignore transient file lock; next sync will retry.
+            }
+        }
+    }
+
     private static string NormalizeKey(string? value) =>
         string.IsNullOrWhiteSpace(value)
             ? string.Empty

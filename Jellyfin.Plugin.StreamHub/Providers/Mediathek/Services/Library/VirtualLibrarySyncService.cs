@@ -45,7 +45,6 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
         "Der Bergdoktor",
         "Die Bergretter",
         "Der Pass",
-        "Kafka",
         "Mord mit Aussicht",
         "Hubert ohne Staller",
         "Lauchhammer",

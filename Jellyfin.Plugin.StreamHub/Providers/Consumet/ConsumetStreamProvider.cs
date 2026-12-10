@@ -136,6 +136,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     return;
                 }
 
+                // Companion "picture drama"/"recap" entries are side material of an existing series and must never
+                // be synced as its own multi-episode show or dumped into Season 00 (e.g. Arifureta picture drama).
+                if (!subscribedSet.Contains(showSlug) &&
+                    (showSlug.Contains("picture-drama", StringComparison.OrdinalIgnoreCase) ||
+                     showSlug.Contains("recap", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _logger.LogInformation("Skipping companion special slug {Slug} (picture drama/recap companion).", showSlug);
+                    return;
+                }
+
                 var infoUrl = $"{baseUrl}anime/{provider}/info/{Uri.EscapeDataString(showSlug)}";
                 if (!isLocalProxy && i > 0)
                 {
@@ -504,6 +514,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         if (!string.IsNullOrWhiteSpace(streamUrl))
                         {
                             await ConsumetMetadataEnricher.WriteMultiVersionStrmAsync(targetShowDir, safeTitle, streamUrl, hasDub, cancellationToken).ConfigureAwait(false);
+                            ConsumetEpisodeFallbackEnricher.CleanupDuplicateMovieFiles(targetShowDir, safeTitle);
                             Interlocked.Increment(ref totalSynced);
                         }
 
@@ -1015,6 +1026,11 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             if (!string.IsNullOrWhiteSpace(existingUrl))
             {
                 streamUrl = System.Text.RegularExpressions.Regex.Replace(existingUrl, @"[?&]category=(?:sub|dub)$", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!StrmUrlMatchesEpisode(streamUrl, episodeId))
+                {
+                    _logger.LogInformation("Stale episode id in {File}; re-resolving episode {EpisodeId}.", readTarget, episodeId);
+                    streamUrl = null;
+                }
             }
         }
 
@@ -1032,6 +1048,37 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         return string.IsNullOrWhiteSpace(streamUrl)
             ? null
             : RewriteToSeekableMkvUrl(streamUrl, publicServerUrl);
+    }
+
+    /// <summary>
+    /// Returns true when an existing .strm URL still points at the given Consumet episode id.
+    /// Upstream providers rotate episode ids, so stale pointers must be re-resolved instead of reused forever.
+    /// </summary>
+    internal static bool StrmUrlMatchesEpisode(string? streamUrl, string episodeId)
+    {
+        if (string.IsNullOrWhiteSpace(streamUrl) || string.IsNullOrWhiteSpace(episodeId))
+        {
+            return false;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            streamUrl,
+            @"consumet/[^/]+/(?<id>[^/?.]+)\.mkv",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            match = System.Text.RegularExpressions.Regex.Match(
+                streamUrl,
+                @"/stream/(?<id>[^/?.]+)/master\.m3u8",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+
+        if (!match.Success)
+        {
+            return true;
+        }
+
+        return string.Equals(match.Groups["id"].Value, episodeId, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string StripCrypticHexSuffix(string title)
