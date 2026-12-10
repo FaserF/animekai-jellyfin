@@ -31,6 +31,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
     private readonly ILogger<ConsumetStreamProvider> _logger;
     private readonly YouTubeFanDubService? _youTubeFanDubService;
     private readonly ILibraryMonitor? _libraryMonitor;
+    private readonly Services.Recommendations.RecommendationDismissalStore? _dismissalStore;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConsumetStreamProvider"/> class.
@@ -40,13 +41,15 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         ILibraryManager libraryManager,
         ILogger<ConsumetStreamProvider> logger,
         YouTubeFanDubService? youTubeFanDubService = null,
-        ILibraryMonitor? libraryMonitor = null)
+        ILibraryMonitor? libraryMonitor = null,
+        Services.Recommendations.RecommendationDismissalStore? dismissalStore = null)
     {
         _httpClient = httpClient;
         _libraryManager = libraryManager;
         _logger = logger;
         _youTubeFanDubService = youTubeFanDubService;
         _libraryMonitor = libraryMonitor;
+        _dismissalStore = dismissalStore;
     }
 
     /// <inheritdoc />
@@ -183,11 +186,12 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             .ToList();
                     }
 
-                    var rawShowTitle = info.GetPrimaryTitle();
+                    var rawShowTitle = StripCrypticHexSuffix(info.GetPrimaryTitle());
                     if (!subscribedSet.Contains(showSlug) &&
-                        excludedTokens.Any(tok => rawShowTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)))
+                        (excludedTokens.Any(tok => rawShowTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)) ||
+                         IsDismissedByAnyUser(rawShowTitle)))
                     {
-                        _logger.LogInformation("Skipping excluded show {Title} ({Slug}) (matched ConsumetExcludedShows).", rawShowTitle, showSlug);
+                        _logger.LogInformation("Skipping excluded/dismissed show {Title} ({Slug}).", rawShowTitle, showSlug);
                         return;
                     }
 
@@ -336,7 +340,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         Path.Combine(probeMovieDir, "movie.nfo"),
                         Path.Combine(probeTvDir, "tvshow.nfo"));
                     var needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir, seasonNumber, expectMovieHint);
-                    EnrichedSeriesMeta? enriched = needsEnrich
+                    var minYear = config.ConsumetMinYear > 0 ? config.ConsumetMinYear : config.RecommendationMinYear;
+                    var requiresYearCheck = !subscribedSet.Contains(showSlug) && minYear > 0;
+                    EnrichedSeriesMeta? enriched = (needsEnrich || requiresYearCheck)
                         ? await ConsumetMetadataEnricher.FetchAsync(
                             _httpClient,
                             rawShowTitle,
@@ -346,6 +352,17 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             targetSeason: seasonNumber,
                             nfoHints: nfoHints).ConfigureAwait(false)
                         : null;
+
+                    if (requiresYearCheck && (enriched?.Year == null || enriched.Year.Value < minYear))
+                    {
+                        _logger.LogInformation(
+                            "Skipping trending show {Title} ({Slug}) due to MinYear {MinYear} (resolved year: {Year}).",
+                            rawShowTitle,
+                            showSlug,
+                            minYear,
+                            enriched?.Year?.ToString() ?? "unknown");
+                        return;
+                    }
 
                     if (enriched != null)
                     {
@@ -361,14 +378,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                             dynTitle = rawShowTitle;
                         }
                         else if (dynSpecial && info.Episodes.Count > 6 &&
+                            enriched.RuntimeMinutes is not (> 0 and <= 12) &&
                             !rawShowTitle.Contains("OVA", StringComparison.OrdinalIgnoreCase) &&
-                            !rawShowTitle.Contains("Special", StringComparison.OrdinalIgnoreCase))
+                            !rawShowTitle.Contains("Special", StringComparison.OrdinalIgnoreCase) &&
+                            !rawShowTitle.Contains("Mysticism Class", StringComparison.OrdinalIgnoreCase))
                         {
                             dynSpecial = false;
                             dynSeason = enriched.SequelNumber is >= 2 ? enriched.SequelNumber.Value : 2;
                         }
 
-                        showTitle = dynTitle;
+                        showTitle = StripCrypticHexSuffix(dynTitle);
                         seasonNumber = dynSeason;
                         episodeOffset = dynOffset;
                         isDynamicSpecial = dynSpecial;
@@ -378,7 +397,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         needsEnrich = CheckNeedsEnrich(probeTvDir, probeMovieDir, seasonNumber, isMovieEnriched);
                     }
 
-                    var isMovie = canBeMovie && (
+                    var isMovie = canBeMovie && !isDynamicSpecial && (
                         string.Equals(info.Type, "MOVIE", StringComparison.OrdinalIgnoreCase) ||
                         enriched?.IsMovie == true ||
                         Directory.Exists(probeMovieDir) ||
@@ -483,6 +502,16 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     Directory.CreateDirectory(targetSeasonDir);
                     var writeDir = targetSeasonDir;
                     var seasonRealVideos = ConsumetEpisodeFallbackEnricher.GetSeasonRealVideoEpisodes(writeDir);
+                    var matchedRealShowDir = ResolveShowDir("/data/tv", safeTitle);
+                    if (Directory.Exists(matchedRealShowDir) &&
+                        !string.Equals(matchedRealShowDir, targetShowDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var realSeasonDir = Path.Combine(matchedRealShowDir, seasonFolder);
+                        foreach (var realEp in ConsumetEpisodeFallbackEnricher.GetSeasonRealVideoEpisodes(realSeasonDir))
+                        {
+                            seasonRealVideos.Add(realEp);
+                        }
+                    }
 
                     var seenEpisodes = new HashSet<int>();
                     var epIndex = 0;
@@ -570,6 +599,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         Interlocked.Increment(ref totalSynced);
                     }
 
+                    PruneEmptySeasonAndShowDir(writeDir, targetShowDir, matchedRealShowDir);
                     _libraryMonitor?.ReportFileSystemChanged(targetShowDir);
                 }
             }
@@ -989,6 +1019,72 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
         return string.IsNullOrWhiteSpace(streamUrl)
             ? null
             : RewriteToSeekableMkvUrl(streamUrl, publicServerUrl);
+    }
+
+    internal static string StripCrypticHexSuffix(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return string.Empty;
+        }
+
+        return System.Text.RegularExpressions.Regex.Replace(
+            title.Trim(),
+            @"\s+(?=[0-9a-f]*\d)[0-9a-f]{5}(?:\s+\d+)?$",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+    }
+
+    private bool IsDismissedByAnyUser(string title)
+    {
+        if (_dismissalStore == null || string.IsNullOrWhiteSpace(title))
+        {
+            return false;
+        }
+
+        var key = Services.Recommendations.AiRecommendationService.NormalizeTitleKey(title);
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        return _dismissalStore.GetAllDismissedTitles()
+            .Any(d => string.Equals(
+                Services.Recommendations.AiRecommendationService.NormalizeTitleKey(d),
+                key,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void PruneEmptySeasonAndShowDir(string seasonDir, string showDir, string matchedRealShowDir)
+    {
+        try
+        {
+            if (Directory.Exists(seasonDir) &&
+                !Directory.EnumerateFiles(seasonDir, "*.strm").Any() &&
+                ConsumetEpisodeFallbackEnricher.GetSeasonRealVideoEpisodes(seasonDir).Count == 0)
+            {
+                var seasonNfo = Path.Combine(seasonDir, "season.nfo");
+                if (File.Exists(seasonNfo)) File.Delete(seasonNfo);
+                if (!Directory.EnumerateFileSystemEntries(seasonDir).Any())
+                {
+                    Directory.Delete(seasonDir);
+                }
+            }
+
+            if (Directory.Exists(showDir) &&
+                !string.Equals(showDir, matchedRealShowDir, StringComparison.OrdinalIgnoreCase) &&
+                Directory.Exists(matchedRealShowDir) &&
+                !Directory.EnumerateFiles(showDir, "*.strm", SearchOption.AllDirectories).Any() &&
+                !Directory.EnumerateFiles(showDir, "*.mkv", SearchOption.AllDirectories).Any() &&
+                !Directory.EnumerateFiles(showDir, "*.mp4", SearchOption.AllDirectories).Any())
+            {
+                Directory.Delete(showDir, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // Ignore transient lock
+        }
     }
 
     private static string Sanitize(string name)

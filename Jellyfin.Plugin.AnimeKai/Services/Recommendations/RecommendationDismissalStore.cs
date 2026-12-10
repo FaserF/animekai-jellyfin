@@ -58,6 +58,22 @@ public class RecommendationDismissalStore
     }
 
     /// <summary>
+    /// Returns all distinct dismissed titles across all users.
+    /// </summary>
+    public IReadOnlyList<string> GetAllDismissedTitles()
+    {
+        lock (_lock)
+        {
+            return _data.Values
+                .SelectMany(list => list)
+                .Select(entry => entry.Title)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    /// <summary>
     /// Adds or updates a dismissed title for the given user.
     /// </summary>
     public DismissedTitleEntry AddDismissal(Guid userId, string title, string reason)

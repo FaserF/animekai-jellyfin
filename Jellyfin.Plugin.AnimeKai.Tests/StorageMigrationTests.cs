@@ -98,4 +98,48 @@ public class StorageMigrationTests
         Assert.Equal(expectedSeason, season);
         Assert.Equal(expectedOffset, offset);
     }
+
+    [Fact]
+    public void ResolveDynamicMapping_GroupsSpecialsBonusOnasAndTrailingSeasonOne()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"ak-mapper-test-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tempRoot, "Lord of mysteries"));
+            Directory.CreateDirectory(Path.Combine(tempRoot, "Grimgar ashes and illusions"));
+            Directory.CreateDirectory(Path.Combine(tempRoot, "Fate Stay Night Unlimited Blade Works (2014)"));
+            var roots = new[] { tempRoot };
+
+            var (dropkickTitle, dropkickSeason, _, dropkickSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(
+                "Dropkick on my devil episode 12", "dropkick-on-my-devil-episode-12-4581", null, roots);
+            Assert.Equal("Dropkick on my devil", dropkickTitle);
+            Assert.Equal(0, dropkickSeason);
+            Assert.True(dropkickSpecial);
+
+            var (lomTitle, lomSeason, _, lomSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(
+                "Lord of mysteries old neil s mysticism class", "lord-of-mysteries-old-neil-s-mysticism-class-10237", null, roots);
+            Assert.Equal("Lord of mysteries", lomTitle);
+            Assert.Equal(0, lomSeason);
+            Assert.True(lomSpecial);
+
+            var (grimgarTitle, grimgarSeason, _, grimgarSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(
+                "Grimgar staking our youths on the bath wall one more centimeter", "grimgar-staking-our-youths-on-the-bath-wall-one-more-centimeter-1186", null, roots);
+            Assert.Equal("Grimgar ashes and illusions", grimgarTitle);
+            Assert.Equal(0, grimgarSeason);
+            Assert.True(grimgarSpecial);
+
+            var (fateTitle, fateSeason, _, fateSpecial) = AnimeSeasonMapper.ResolveDynamicMapping(
+                "Fatestay night unlimited blade works 1", "fatestay-night-unlimited-blade-works-1-1113", null, roots);
+            Assert.Equal("Fate Stay Night Unlimited Blade Works (2014)", fateTitle);
+            Assert.Equal(1, fateSeason);
+            Assert.False(fateSpecial);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

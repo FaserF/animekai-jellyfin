@@ -21,7 +21,7 @@ internal static class AnimeSeasonMapper
         @"^(?<base>.+?)(?::\s*|\s+)Part\s+(?<part>\d+)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SpecialSuffixRegex = new(
-        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Episode\s+\d+.*|Small\s+Theater.*|Ple\s+Ple\s+Pleiades.*)$",
+        @"^(?<base>.+?)(?::\s*|\s+)(?:OVA|OAD|Specials?|Episode\s+\d+.*|Small\s+Theater.*|Ple\s+Ple\s+Pleiades.*|(?:Old\s+Neil(?:'|\s+)?s\s+)?Mysticism\s+Class.*|Staking\s+Our\s+Youths.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     internal static (string CanonicalTitle, int SeasonNumber, int EpisodeOffset, bool IsSpecial) ResolveDynamicMapping(
@@ -59,6 +59,7 @@ internal static class AnimeSeasonMapper
                 ?? MatchExistingFolderName(baseFromTitle, existingTvRoots)
                 ?? MatchExistingFolderByPrefix(baseTitle, existingTvRoots)
                 ?? MatchExistingFolderByPrefix(baseFromTitle, existingTvRoots)
+                ?? MatchExistingFolderByLeadingFranchise(baseFromTitle, existingTvRoots)
                 ?? baseTitle;
             return (baseTitle, 0, 0, true);
         }
@@ -71,6 +72,18 @@ internal static class AnimeSeasonMapper
         {
             workingTitle = partMatch.Groups["base"].Value.Trim();
             epOffset = (partNum - 1) * 11;
+        }
+
+        // 2b. Trailing " 1" on Season 1 entries when base series already exists (e.g. "Fatestay night unlimited blade works 1")
+        var trailingOneMatch = Regex.Match(workingTitle, @"^(?<base>.+?)\s+1\s*$");
+        if (trailingOneMatch.Success)
+        {
+            var baseWithoutOne = trailingOneMatch.Groups["base"].Value.Trim();
+            var existingSeasonOne = MatchExistingFolderName(baseWithoutOne, existingTvRoots);
+            if (!string.IsNullOrWhiteSpace(existingSeasonOne))
+            {
+                return (existingSeasonOne, 1, epOffset, false);
+            }
         }
 
         // 3. Dynamic Season N / Nth Season / Second..Fifth Season / Series N detection
@@ -211,6 +224,37 @@ internal static class AnimeSeasonMapper
         }
 
         return bestMatch;
+    }
+
+    internal static string? MatchExistingFolderByLeadingFranchise(string candidateTitle, IReadOnlyList<string>? tvRoots)
+    {
+        if (string.IsNullOrWhiteSpace(candidateTitle) || tvRoots == null || tvRoots.Count == 0)
+        {
+            return null;
+        }
+
+        var firstToken = Regex.Match(candidateTitle.Trim(), @"^[A-Za-z0-9]{6,}").Value.ToLowerInvariant();
+        if (string.IsNullOrEmpty(firstToken))
+        {
+            return null;
+        }
+
+        var matches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in tvRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                var dirName = Path.GetFileName(dir);
+                var dirFirst = Regex.Match(dirName.Trim(), @"^[A-Za-z0-9]{6,}").Value.ToLowerInvariant();
+                if (string.Equals(dirFirst, firstToken, StringComparison.Ordinal))
+                {
+                    matches.Add(dirName);
+                }
+            }
+        }
+
+        return matches.Count == 1 ? matches.First() : null;
     }
 
     internal static string? MatchExistingFolderByProviderId(string? tvdbId, string? tmdbId, IReadOnlyList<string>? tvRoots)

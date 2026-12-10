@@ -247,6 +247,9 @@ public class AnimeRequestService
                 return slugs;
             }
 
+            var excludedTokens = (config.ConsumetExcludedShows ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
             foreach (var item in results.EnumerateArray())
             {
                 var id = item.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
@@ -256,9 +259,16 @@ public class AnimeRequestService
                     continue;
                 }
 
+                if (Regex.IsMatch(id, @"-(?=[0-9a-f]*\d)[0-9a-f]{5}(?:-\d+)?$", RegexOptions.IgnoreCase) ||
+                    excludedTokens.Any(tok => id.Contains(tok, StringComparison.OrdinalIgnoreCase) ||
+                                              resTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
                 var decodedTitle = System.Net.WebUtility.HtmlDecode(resTitle);
                 var normRes = Regex.Replace(decodedTitle.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
-                if (!normRes.Contains(normBase, StringComparison.Ordinal))
+                if (!Regex.IsMatch(normRes, $@"(?:^|\s){Regex.Escape(normBase)}(?:\s|$)"))
                 {
                     continue;
                 }

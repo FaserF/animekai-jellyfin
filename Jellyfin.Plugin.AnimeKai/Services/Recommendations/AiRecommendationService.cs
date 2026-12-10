@@ -97,6 +97,17 @@ public class AiRecommendationService
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(config.ConsumetExcludedShows))
+        {
+            foreach (var excludedToken in config.ConsumetExcludedShows.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var readable = System.Text.RegularExpressions.Regex.Replace(excludedToken, @"-(?=[0-9a-f]*\d)[0-9a-f]{5}(?:-\d+)?$|-\d+$", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    .Replace('-', ' ')
+                    .Trim();
+                AddExclusionKeys(excludedSet, readable);
+            }
+        }
+
         var includeMovies = mediaType is "mix_all" or "movies" or "anime_movies" or "anime_mix" || targetMovies > 0;
         var includeSeries = mediaType is "mix_all" or "series" or "anime_series" or "anime_mix" or "mix" || targetSeries > 0;
 
@@ -443,7 +454,7 @@ public class AiRecommendationService
         }
 
         var minYear = request.MinYear ?? config.RecommendationMinYear;
-        if (minYear > 0 && item.Year.HasValue && item.Year.Value < minYear)
+        if (minYear > 0 && (!item.Year.HasValue || item.Year.Value < minYear))
         {
             return false;
         }

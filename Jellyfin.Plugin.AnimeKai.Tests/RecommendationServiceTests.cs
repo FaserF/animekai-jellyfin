@@ -141,5 +141,21 @@ public class RecommendationServiceTests
 
         var excludedGenre = new RecommendationItem { Title = "Talk Show", Year = 2020, Rating = 8.5, VoteCount = 500, Genres = new List<string> { "Talk" } };
         Assert.False(AiRecommendationService.PassesFilters(excludedGenre, req, config));
+
+        var missingYear = new RecommendationItem { Title = "Unknown Year Show", Year = null, Rating = 8.5, VoteCount = 500 };
+        Assert.False(AiRecommendationService.PassesFilters(missingYear, req, config));
+
+        var tooOld = new RecommendationItem { Title = "Mad Bull 34", Year = 1990, Rating = 8.5, VoteCount = 500 };
+        Assert.False(AiRecommendationService.PassesFilters(tooOld, req, config));
+    }
+
+    [Theory]
+    [InlineData("Mad bull 34 75efc", "Mad bull 34")]
+    [InlineData("Elf 17 b0061", "Elf 17")]
+    [InlineData("Robot taekwon v 84 43e31", "Robot taekwon v 84")]
+    [InlineData("Faced", "Faced")]
+    public void StripCrypticHexSuffix_StripsTrailingHexHashesOnly(string input, string expected)
+    {
+        Assert.Equal(expected, Jellyfin.Plugin.AnimeKai.Providers.Consumet.ConsumetStreamProvider.StripCrypticHexSuffix(input));
     }
 }

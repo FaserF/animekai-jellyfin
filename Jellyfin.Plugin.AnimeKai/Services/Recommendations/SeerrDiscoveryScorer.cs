@@ -241,8 +241,16 @@ public sealed class SeerrDiscoveryScorer
 
                 foreach (var slug in slugs)
                 {
-                    var readable = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('-', ' '));
-                    addCandidate(new AnimeDiscoverItem(slug, readable, null, null, null, null, "consumet", slug), 0.0, null, false);
+                    var cleanSlug = System.Text.RegularExpressions.Regex.Replace(
+                        slug,
+                        @"(?:-(?=[0-9a-f]*\d)[0-9a-f]{5})?(?:-\d+)?$",
+                        string.Empty,
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    var readable = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(cleanSlug.Replace('-', ' ').Trim());
+                    if (!string.IsNullOrWhiteSpace(readable))
+                    {
+                        addCandidate(new AnimeDiscoverItem(slug, readable, null, null, null, null, "consumet", slug), 0.0, null, false);
+                    }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
