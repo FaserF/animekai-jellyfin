@@ -12,6 +12,11 @@ public partial class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the Mediathek provider configuration (ARD, ZDF, ORF, SRF, KiKA, ARTE, 3sat).
     /// </summary>
     public Providers.Mediathek.Configuration.PluginConfiguration Mediathek { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the AI Semantic Search &amp; Natural-Language Discovery configuration.
+    /// </summary>
+    public Features.AiSearch.Configuration.PluginConfiguration AiSearch { get; set; } = new();
     // ==========================================
     // Global & Storage Settings
     // ==========================================

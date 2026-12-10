@@ -2,6 +2,13 @@ using System;
 using System.Threading;
 using Jellyfin.Plugin.StreamHub.Api;
 using Jellyfin.Plugin.StreamHub.Channels;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.History;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.Ratings;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.Recommend;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.Search;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.SearchLog;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.Suggestarr;
+using Jellyfin.Plugin.StreamHub.Features.AiSearch.Web;
 using Jellyfin.Plugin.StreamHub.Filters;
 using Jellyfin.Plugin.StreamHub.Providers;
 using Jellyfin.Plugin.StreamHub.Virtual;
@@ -235,5 +242,32 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IExternalId, MediathekSeriesExternalId>();
         serviceCollection.AddSingleton<IExternalId, MediathekEpisodeExternalId>();
         serviceCollection.AddSingleton<IAnimeStreamProvider, MediathekStreamProvider>();
+
+        // AI Semantic Search & Natural-Language Discovery (ported from jellyfin-plugin-ai-search)
+        serviceCollection.AddHostedService<WebInjectionHostedService>();
+        serviceCollection.AddTransient<Microsoft.AspNetCore.Hosting.IStartupFilter, IndexHtmlScriptStartupFilter>();
+        serviceCollection.AddSingleton<VectorIndex>();
+        serviceCollection.AddSingleton<VectorIndexStore>();
+        serviceCollection.AddSingleton<DocumentBuilder>();
+        serviceCollection.AddSingleton<EmbeddingsClient>();
+        serviceCollection.AddSingleton<IndexBuilder>();
+        serviceCollection.AddSingleton<SemanticRetriever>();
+        serviceCollection.AddSingleton<SemanticWarmer>();
+        serviceCollection.AddSingleton<SemanticMatcher>();
+        serviceCollection.AddSingleton<LibraryScope>();
+        serviceCollection.AddHostedService<IndexStartupService>();
+        serviceCollection.AddSingleton<SearchOriginFilter>();
+        serviceCollection.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(o => o.Filters.AddService<SearchOriginFilter>());
+        serviceCollection.AddSingleton<RemoteSearchClient>();
+        serviceCollection.AddSingleton<DirectChatClient>();
+        serviceCollection.AddSingleton<HistoryStore>();
+        serviceCollection.AddSingleton<TasteProfileStore>();
+        serviceCollection.AddSingleton<UserRatingStore>();
+        serviceCollection.AddHostedService<RatingSyncService>();
+        serviceCollection.AddSingleton<SuggestarrClient>();
+        serviceCollection.AddSingleton<SearchLogStore>();
+        serviceCollection.AddSingleton<SearchLogFilter>();
+        serviceCollection.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(o => o.Filters.AddService<SearchLogFilter>());
+        serviceCollection.AddHostedService<SearchLogWriter>();
     }
 }

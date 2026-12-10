@@ -68,6 +68,8 @@
     <EmbeddedResource Include="Configuration\configPage.html" />
     <None Remove="Web\animeRequestPage.html" />
     <EmbeddedResource Include="Web\animeRequestPage.html" />
+    <None Remove="Features\AiSearch\Web\ai-search.js" />
+    <EmbeddedResource Include="Features\AiSearch\Web\ai-search.js" />
     <None Remove="thumb.png" />
     <EmbeddedResource Include="thumb.png" />
   </ItemGroup>
