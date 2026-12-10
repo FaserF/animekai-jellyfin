@@ -40,6 +40,16 @@
         "Jellyfin.Model"
       ],
       "allowedVersions": "<12.2.0"
+    },
+    {
+      "description": "Keep EF Core on 10.0.11 (matches production Jellyfin runtime)",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "/^Microsoft\\.EntityFrameworkCore/"
+      ],
+      "allowedVersions": "<10.0.12"
     }
   ]
 }
