@@ -1,6 +1,6 @@
 # Configuration Reference
 
-All settings are managed via **Jellyfin Dashboard → Plugins → Anime Kai & Fan-Edits** and stored in `Jellyfin.Plugin.AnimeKai.xml`.
+All settings are managed via **Jellyfin Dashboard → Plugins → StreamHub** and stored in `Jellyfin.Plugin.StreamHub.xml`.
 
 ---
 
@@ -117,7 +117,7 @@ All settings are managed via **Jellyfin Dashboard → Plugins → Anime Kai & Fa
 | `SeerrApiKey` | `string` | `""` | Seerr API key (`X-Api-Key`). |
 | `EnableNotifications` | `bool` | `true` | Sends fulfillment notifications to Seerr when requests complete. |
 | `FulfillmentMode` | `string` | `"Stream"` | Default fulfillment mode for requests. |
-| `EnableArrIndexer` | `bool` | `true` | Exposes `/AnimeKai/Newznab` and `/AnimeKai/Sabnzbd/api`. |
+| `EnableArrIndexer` | `bool` | `true` | Exposes `/StreamHub/Newznab` and `/StreamHub/Sabnzbd/api`. |
 | `ArrApiKey` | `string` | Auto-generated | 32-char API key for Prowlarr, Sonarr, and Radarr. |
 | `ArrFulfillmentMode` | `string` | `"Strm"` | `"Strm"` (instant zero-disk) or `"MkvImport"` (remuxed `.mkv`). |
 | `ArrDownloadPath` | `string` | `""` | Download directory used when `ArrFulfillmentMode` is `"MkvImport"`. |

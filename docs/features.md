@@ -39,26 +39,26 @@
 
 Reclaim storage on `rclone` or remote mounts by migrating eligible anime series and movies to verified AnimeKai `.strm` pointers:
 
-- **Dry-Run (`POST /AnimeKai/Migration/DryRun`):** Scans a source root, compares resolution and audio languages against AnimeKai, flags `2160p`/`4K`, `Remux`, lossless audio (`DTS-HD`, `TrueHD`, `FLAC`), or German/English dub advantages as `WarnBetterQuality` (skipped by default), and returns a `PlanId` with zero filesystem changes.
-- **Report (`GET /AnimeKai/Migration/Report/{planId}`):** Inspect the generated migration plan.
-- **Confirmed Execution (`POST /AnimeKai/Migration/Execute`):** Requires `planId` and `confirmDelete: true` (plus optional `overrideKeys`). Verifies stream reachability on `consumet-proxy` before deleting any source file.
+- **Dry-Run (`POST /StreamHub/Migration/DryRun`):** Scans a source root, compares resolution and audio languages against AnimeKai, flags `2160p`/`4K`, `Remux`, lossless audio (`DTS-HD`, `TrueHD`, `FLAC`), or German/English dub advantages as `WarnBetterQuality` (skipped by default), and returns a `PlanId` with zero filesystem changes.
+- **Report (`GET /StreamHub/Migration/Report/{planId}`):** Inspect the generated migration plan.
+- **Confirmed Execution (`POST /StreamHub/Migration/Execute`):** Requires `planId` and `confirmDelete: true` (plus optional `overrideKeys`). Verifies stream reachability on `consumet-proxy` before deleting any source file.
 
 ---
 
 ## 5. REST API Reference
 
-All endpoints under `/AnimeKai/*` (with legacy `/Rezero/*` compatibility):
+All endpoints under `/StreamHub/*` (with legacy `/Rezero/*` compatibility):
 
 | Method & Path | Description |
 |---|---|
-| `GET /AnimeKai/Status` | Overall plugin health, active providers, and synced episode counts. |
-| `GET /AnimeKai/Providers` | Registered stream providers and their current state. |
-| `POST /AnimeKai/Sync?provider=...` | Triggers immediate synchronization (all providers or a specific ID). |
-| `GET /AnimeKai/Updates` | Live upstream changelogs. |
-| `GET /AnimeKai/Discover?query=...` | Anime discovery/search via Seerr or Jikan v4 fallback. |
-| `POST /AnimeKai/Request` | Submits an anime request (returns `Syncing` immediately; fulfills in background). |
-| `GET /AnimeKai/Requests` | Lists tracked user requests and their current status. |
-| `GET /AnimeKai/Newznab` | Newznab XML/JSON indexer endpoint for Prowlarr/Sonarr/Radarr. |
-| `GET /AnimeKai/Sabnzbd/api` | SABnzbd emulation API for Sonarr/Radarr. |
-| `GET /AnimeKai/Vpn/Status` / `POST /AnimeKai/Vpn/Start` | VPN proxy status and on-demand wake. |
-| `POST /AnimeKai/Migration/{DryRun,Execute}` | Cloud/Rclone to `.strm` migration workflow. |
+| `GET /StreamHub/Status` | Overall plugin health, active providers, and synced episode counts. |
+| `GET /StreamHub/Providers` | Registered stream providers and their current state. |
+| `POST /StreamHub/Sync?provider=...` | Triggers immediate synchronization (all providers or a specific ID). |
+| `GET /StreamHub/Updates` | Live upstream changelogs. |
+| `GET /StreamHub/Discover?query=...` | Anime discovery/search via Seerr or Jikan v4 fallback. |
+| `POST /StreamHub/Request` | Submits an anime request (returns `Syncing` immediately; fulfills in background). |
+| `GET /StreamHub/Requests` | Lists tracked user requests and their current status. |
+| `GET /StreamHub/Newznab` | Newznab XML/JSON indexer endpoint for Prowlarr/Sonarr/Radarr. |
+| `GET /StreamHub/Sabnzbd/api` | SABnzbd emulation API for Sonarr/Radarr. |
+| `GET /StreamHub/Vpn/Status` / `POST /StreamHub/Vpn/Start` | VPN proxy status and on-demand wake. |
+| `POST /StreamHub/Migration/{DryRun,Execute}` | Cloud/Rclone to `.strm` migration workflow. |

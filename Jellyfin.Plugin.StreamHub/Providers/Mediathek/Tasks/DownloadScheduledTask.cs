@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Configuration;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Data;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Downloading.Queue;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Subscriptions;
+using MediaBrowser.Controller.Configuration;
+using MediaBrowser.Model.Tasks;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.StreamHub.Providers.Mediathek.Tasks;
+
+/// <summary>
+/// Scheduled task to process download subscriptions.
+/// </summary>
+public class DownloadScheduledTask : IScheduledTask
+{
+    private readonly ILogger<DownloadScheduledTask> _logger;
+    private readonly ISubscriptionProcessor _subscriptionProcessor;
+    private readonly IConfigurationProvider _configurationProvider;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DownloadScheduledTask"/> class.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="subscriptionProcessor">The subscription processor.</param>
+    /// <param name="configurationProvider">The configuration provider.</param>
+    public DownloadScheduledTask(
+        ILogger<DownloadScheduledTask> logger,
+        ISubscriptionProcessor subscriptionProcessor,
+        IConfigurationProvider configurationProvider)
+    {
+        _logger = logger;
+        _subscriptionProcessor = subscriptionProcessor;
+        _configurationProvider = configurationProvider;
+    }
+
+    /// <inheritdoc />
+    public string Name => "Mediathek Subscription Downloader";
+
+    /// <inheritdoc />
+    public string Key => Constants.GetSchedTaskKey("MediathekAboDownloader");
+
+    /// <inheritdoc />
+    public string Category => Constants.SchedTaskCat;
+
+    /// <inheritdoc />
+    public string Description => "Searches for new content for active Mediathek subscriptions and queues downloads or .strm links.";
+
+    /// <inheritdoc />
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
+    {
+        // Run every 6 hours
+        yield return new TaskTriggerInfo { Type = TaskTriggerInfoType.IntervalTrigger, IntervalTicks = TimeSpan.FromHours(6).Ticks };
+    }
+
+    /// <inheritdoc />
+    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    {
+        if (Jellyfin.Plugin.StreamHub.Plugin.Instance?.InitializationException is not null)
+        {
+            _logger.LogError("Mediathek subscription download task aborted because the plugin failed to initialize: {ErrorMessage}", Jellyfin.Plugin.StreamHub.Plugin.Instance.InitializationException.Message);
+            return;
+        }
+
+        _logger.LogInformation("Starting Mediathek subscription download task.");
+        progress.Report(0);
+
+        var config = _configurationProvider.ConfigurationOrNull;
+        if (config == null || config.Subscriptions.Count == 0)
+        {
+            _logger.LogInformation("No subscriptions configured. Task finished.");
+            return;
+        }
+
+        var newLastRun = DateTime.UtcNow;
+        var subscriptions = config.Subscriptions.ToList();
+        var subscriptionProgressShare = subscriptions.Count > 0 ? 100.0 / subscriptions.Count : 0;
+
+        for (int i = 0; i < subscriptions.Count; i++)
+        {
+            var subscription = subscriptions[i];
+
+            if (!subscription.IsEnabled)
+            {
+                _logger.LogDebug("Skipping disabled subscription '{SubscriptionName}'.", subscription.Name);
+                progress.Report((double)(i + 1) * subscriptionProgressShare);
+                continue;
+            }
+
+            var baseProgressForSubscription = (double)i * subscriptionProgressShare;
+            progress.Report(baseProgressForSubscription);
+
+            _logger.LogInformation("Processing subscription: {SubscriptionName}", subscription.Name);
+
+            await _subscriptionProcessor.ProcessSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
+
+            progress.Report(baseProgressForSubscription + subscriptionProgressShare);
+        }
+
+        // Save the new timestamp
+        config.LastRun = newLastRun;
+        _configurationProvider.TryUpdate(config);
+
+        progress.Report(100);
+        _logger.LogInformation("Mediathek subscription discovery task finished. Jobs are in the download queue.");
+    }
+}

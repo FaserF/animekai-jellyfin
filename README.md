@@ -1,14 +1,14 @@
 <div align="center">
 
-# ⛩️ Jellyfin Anime Kai & Fan-Edits Plugin (`Jellyfin.Plugin.AnimeKai`)
+# StreamHub (`Jellyfin.Plugin.StreamHub`)
 
-**Universal zero-torrent `.strm` streaming, metadata enrichment, inline specials, AniSkip chapters, and Seerr/`*Arr` integration for Jellyfin.**
+**Universal multi-platform `.strm` streaming, direct HTTPS download, metadata enrichment, and Seerr/`*Arr` hub for Jellyfin.**
 
 [![.NET 10.0](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Jellyfin 10.10+ | 12.x](https://img.shields.io/badge/Jellyfin-10.10%2B%20%7C%2012.x-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org/)
 [![Privacy: Zero-Torrent](https://img.shields.io/badge/Privacy-Zero--Torrent%20%2F%20Direct%20HTTPS-brightgreen)](docs/vpn-and-privacy.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![GitHub Release](https://img.shields.io/github/v/release/FaserF/animekai-jellyfin?include_prereleases&color=blue)](https://github.com/FaserF/animekai-jellyfin/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/FaserF/jellyfin-streamhub?include_prereleases&color=blue)](https://github.com/FaserF/jellyfin-streamhub/releases)
 
 </div>
 
@@ -31,10 +31,13 @@
 ## 🌟 Highlights
 
 - **100% Direct HTTPS / Zero-Torrent:** Streams via direct TLS/HTTPS `.strm` pointers—zero BitTorrent swarms, zero DHT, zero seeding.
-- **Fan-Edits & On-Demand HLS:** Built-in support for *Re:Zero - The Perfect Run*, *One Pace*, *Naruto Kai*, *Bleach Kai*, *Consumet* (HiAnime/Zoro/AnimePahe), *Non-Anime Movies & TV*, *CloudStream*, and *YouTube Fan-Dub* fallbacks.
+- **Three Clean Content Categories:**
+  - **AnimeKai (`/data/animekai`):** *Re:Zero - The Perfect Run*, *One Pace*, *Naruto Kai*, *Bleach Kai*, *Consumet* (HiAnime/Zoro/AnimePahe), and *YouTube Fan-Dub* fallbacks.
+  - **Live-Action Movies & TV (`/data/streams/{movies,tv}`):** *MovieTv* (Consumet/FMHY) and *CloudStream* channel parity.
+  - **Mediathek (`/data/mediathek/{tv,movies}`):** ARD, ZDF, ORF, SRF, KiKA, ARTE, and 3sat via MediathekViewWeb (`.strm` or local downloads, smart subscriptions, missing-episode sync, instance merging, Top Streams, and Recommendations).
 - **Inline Specials & Companion Movies:** Automatically places `Season 00` specials and companion anime movies chronologically inside their parent seasons.
 - **Universal Intro/Outro & Chapters:** Native Jellyfin `IMediaSegmentProvider` powered by local NFO markers, AniSkip v2 (`op`/`ed`/`mixed-op`/`mixed-ed`/`recap`), and Consumet fallback across both `.strm` and `.mkv`/`.mp4` episodes.
-- **Seerr & `*Arr` Ready:** Non-blocking `/AnimeKai/Request` portal with Seerr discovery/notifications plus Newznab (`/AnimeKai/Newznab`) and SABnzbd (`/AnimeKai/Sabnzbd`) emulation.
+- **Seerr & `*Arr` Ready:** Non-blocking `/StreamHub/Request` portal with Seerr discovery/notifications plus Newznab (`/StreamHub/Newznab`) and SABnzbd (`/StreamHub/Sabnzbd`) emulation.
 - **Selective VPN Routing:** Optional Gluetun/HTTP/SOCKS5/Komodo on-demand VPN tunneling for third-party scrapers while keeping metadata APIs direct.
 
 ---
@@ -44,7 +47,7 @@
 ```mermaid
 flowchart LR
     Providers["Upstream Providers<br>(Re:Zero, One Pace, Naruto/Bleach Kai,<br>consumet-proxy, CloudStream, YouTube)"] --> Engine["AnimeSyncService &<br>AnimeInlineSpecialsLinker"]
-    Seerr["Seerr / *Arr<br>(Jellyseerr, Prowlarr, Sonarr, Radarr)"] --> API["AnimeController<br>(/AnimeKai/*)"]
+    Seerr["Seerr / *Arr<br>(Jellyseerr, Prowlarr, Sonarr, Radarr)"] --> API["AnimeController<br>(/StreamHub/*)"]
     API --> Engine
     Engine --> Storage["Local NVMe / Library<br>(.strm & .nfo)"]
     Storage --> Jellyfin["Jellyfin Server &<br>AnimeMediaSegmentProvider (AniSkip)"]
@@ -54,9 +57,9 @@ flowchart LR
 
 ## 🚀 Quick Start
 
-1. **Install Plugin:** Add the plugin repository or copy `Jellyfin.Plugin.AnimeKai.dll` into Jellyfin's `plugins/AnimeKai/` directory and restart Jellyfin.
+1. **Install Plugin:** Add the plugin repository or copy `Jellyfin.Plugin.StreamHub.dll` into Jellyfin's `plugins/StreamHub/` directory and restart Jellyfin.
 2. **Deploy `consumet-proxy` *(optional, for Consumet & Movies/TV)*:** Follow the [Consumet Proxy Setup Guide](docs/consumet-setup.md).
-3. **Configure Providers:** Open **Jellyfin Dashboard → Plugins → Anime Kai & Fan-Edits** (all external providers default to `false` until enabled). See [Configuration Reference](docs/configuration.md).
+3. **Configure Providers:** Open **Jellyfin Dashboard → Plugins → StreamHub** (all external providers default to `false` until enabled). See [Configuration Reference](docs/configuration.md).
 4. **Connect Seerr / `*Arr` *(optional)*:** Follow [Seerr & `*Arr` Integration](docs/seerr-and-arr.md).
 
 ---

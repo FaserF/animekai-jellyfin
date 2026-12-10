@@ -4,7 +4,7 @@
 
 ## Credits & Upstream Projects
 
-`Jellyfin.Plugin.AnimeKai` builds upon the work of many open-source projects, fan-edit communities, and public metadata APIs:
+`Jellyfin.Plugin.StreamHub` builds upon the work of many open-source projects, fan-edit communities, and public metadata APIs:
 
 | Project / Community | Role |
 |---|---|
@@ -22,6 +22,8 @@
 | **[Jellyseerr](https://github.com/Fallenbagel/jellyseerr) / [Overseerr](https://overseerr.dev/)** | Media discovery and user request management integration. |
 | **[Gluetun](https://github.com/qdm12/gluetun)** | Lightweight VPN client container recommended for HTTP/SOCKS5 proxy routing. |
 | **[Jellyfin.Plugin.YouTube (FaserF)](https://github.com/FaserF/youtube-jellyfin)** | Companion plugin providing YouTube Fan-Dub audio muxing & standalone playback. |
+| **[jellyfin-plugin-MediathekViewDL (CatNoir2006)](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL)** | Upstream MediathekViewWeb integration, download queue, subscription processor, NFO/FFmpeg handlers, missing-episode sync, and instance merging. |
+| **[MediathekViewWeb](https://mediathekviewweb.de/)** | Public-service broadcaster VOD search & metadata API (ARD, ZDF, ORF, SRF, KiKA, ARTE, 3sat). |
 
 ---
 

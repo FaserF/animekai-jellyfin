@@ -1,6 +1,6 @@
 # VPN & Privacy Routing (Features, Architecture & Risks)
 
-`Jellyfin.Plugin.AnimeKai` and `consumet-proxy` include universal VPN proxy routing compatible with any HTTP, HTTPS, or SOCKS5 proxy (such as **Gluetun**, WireGuard/OpenVPN proxy containers, or external VPN gateways).
+`Jellyfin.Plugin.StreamHub` and `consumet-proxy` include universal VPN proxy routing compatible with any HTTP, HTTPS, or SOCKS5 proxy (such as **Gluetun**, WireGuard/OpenVPN proxy containers, or external VPN gateways).
 
 ---
 
@@ -22,7 +22,7 @@
 
 - Persistent `CONNECT` keep-alive agents (`consumet-proxy/vpnClient.js`) and `SocketsHttpHandler.Proxy` (`VpnRoutingService.cs`) minimize TLS handshake overhead when proxying short HLS `.ts` video segments.
 - **Control Endpoints:**
-  - Jellyfin: `GET /AnimeKai/Vpn/Status`, `POST /AnimeKai/Vpn/Start`
+  - Jellyfin: `GET /StreamHub/Vpn/Status`, `POST /StreamHub/Vpn/Start`
   - `consumet-proxy`: `GET /vpn/status`, `POST /vpn/start`
 
 ---

@@ -1,10 +1,10 @@
 {
   "category": "Live TV & Streaming",
-  "changelog": "Changes since `v0.4.0`:\n\n### 🐛 Bug Fixes\n\n- **rezero:** direct mp4 streaming, auto-detect show directory, and restore season indexing ([186338e](https://github.com/FaserF/animekai-jellyfin/commit/186338e))",
-  "description": "Universal streaming & metadata synchronization plugin for Anime Fan-Edits and Encrypted Streams: Re:Zero Perfect Run, One Pace, Naruto Kai, Bleach Kai, and Consumet HLS Gateway.",
+  "changelog": "Changes since `v0.4.0`:\n\n### 🐛 Bug Fixes\n\n- **rezero:** direct mp4 streaming, auto-detect show directory, and restore season indexing ([186338e](https://github.com/FaserF/jellyfin-streamhub/commit/186338e))",
+  "description": "Universal multi-platform streaming & download hub for Jellyfin: AnimeKai, Live-Action Movies/TV, CloudStream, and Mediathek (ARD, ZDF, ORF, SRF, KiKA, ARTE, 3sat).",
   "guid": "aaf63d7c-95e2-4cda-a6fc-7fbea2b90f8a",
-  "name": "Anime Kai & Fan-Edits",
-  "overview": "Universal anime fan-edits and HLS streaming synchronization bridge with zero local video storage overhead.",
+  "name": "StreamHub",
+  "overview": "Universal multi-platform streaming & download hub for AnimeKai, Live-Action Movies/TV, and public-service Mediatheken.",
   "owner": "FaserF",
   "targetAbi": "12.0.0.0",
   "timestamp": "2026-11-22T01:22:47Z",
@@ -13,6 +13,6 @@
   "autoUpdate": false,
   "imagePath": "thumb.png",
   "assemblies": [
-    "Jellyfin.Plugin.AnimeKai.dll"
+    "Jellyfin.Plugin.StreamHub.dll"
   ]
 }

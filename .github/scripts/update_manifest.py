@@ -51,7 +51,7 @@ def main():
     parser.add_argument(
         "--manifest-path", default="manifest.json", help="Path to manifest.json"
     )
-    parser.add_argument("--zip-path", default="", help="Path to compiled animekai.zip")
+    parser.add_argument("--zip-path", default="", help="Path to compiled streamhub.zip")
     parser.add_argument(
         "--version", required=True, help="4-part assembly version (e.g. 0.1.0.0)"
     )
@@ -62,7 +62,7 @@ def main():
         "--changelog-file", help="Path to markdown/text changelog summary"
     )
     parser.add_argument(
-        "--repo", default="FaserF/animekai-jellyfin", help="GitHub repo (owner/repo)"
+        "--repo", default="FaserF/jellyfin-streamhub", help="GitHub repo (owner/repo)"
     )
     parser.add_argument(
         "--update-meta",
@@ -93,7 +93,7 @@ def main():
     print(f"Calculated MD5 for {args.zip_path}: {checksum}")
 
     tag = args.tag.strip() or f"v{args.version}"
-    source_url = f"https://github.com/{args.repo}/releases/download/{tag}/animekai.zip"
+    source_url = f"https://github.com/{args.repo}/releases/download/{tag}/streamhub.zip"
 
     with open(args.manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
