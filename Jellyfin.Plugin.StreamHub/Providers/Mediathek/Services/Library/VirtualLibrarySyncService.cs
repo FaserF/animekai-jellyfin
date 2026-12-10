@@ -27,54 +27,14 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
     private static readonly char[] TopicSeparators = [',', ';'];
     private static readonly char[] LegacyDirtyChars = ['–', '—', '‧'];
 
-    /// <summary>
-    /// Default curated popular series across German public broadcasters.
-    /// </summary>
-    public static readonly string[] DefaultPopularSeries =
-    [
-        "The Rookie",
-        "Babylon Berlin",
-        "Sherlock",
-        "Peaky Blinders",
-        "Das Boot",
-        "Bad Banks",
-        "Charité",
-        "Tatort",
-        "Polizeiruf 110",
-        "Nord bei Nordwest",
-        "Der Bergdoktor",
-        "Die Bergretter",
-        "Der Pass",
-        "Mord mit Aussicht",
-        "Hubert ohne Staller",
-        "Lauchhammer",
-        "Sløborn",
-        "Oderbruch",
-        "Deutsches Haus",
-        "Gestern waren wir noch Kinder",
-        "Tschugger",
-        "Die Kanzlei",
-        "Morden im Norden",
-        "WaPo Bodensee",
-        "WaPo Berlin"
-    ];
-
-    /// <summary>
-    /// Default movie topics that index full-length feature films and blockbusters.
-    /// </summary>
-    public static readonly string[] DefaultBlockbusterMovieTopics =
-    [
-        "Filme",
-        "Spielfilm",
-        "Fernsehfilm",
-        "Kino"
-    ];
-
     private readonly ILogger<VirtualLibrarySyncService> _logger;
     private readonly IConfigurationProvider _configurationProvider;
     private readonly IMediathekViewApiClient _apiClient;
     private readonly IVideoParser _videoParser;
     private readonly ILibraryManager? _libraryManager;
+    private readonly IMediathekTopicResolver? _topicResolver;
+
+    private IReadOnlyCollection<string> _activeTopics = Array.Empty<string>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="VirtualLibrarySyncService"/> class.
@@ -84,18 +44,21 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
     /// <param name="apiClient">The MediathekView API client.</param>
     /// <param name="videoParser">The video parser.</param>
     /// <param name="libraryManager">The library manager.</param>
+    /// <param name="topicResolver">The dynamic topic resolver (live catalogue, subscriptions, dismissals).</param>
     public VirtualLibrarySyncService(
         ILogger<VirtualLibrarySyncService> logger,
         IConfigurationProvider configurationProvider,
         IMediathekViewApiClient apiClient,
         IVideoParser videoParser,
-        ILibraryManager? libraryManager = null)
+        ILibraryManager? libraryManager = null,
+        IMediathekTopicResolver? topicResolver = null)
     {
         _logger = logger;
         _configurationProvider = configurationProvider;
         _apiClient = apiClient;
         _videoParser = videoParser;
         _libraryManager = libraryManager;
+        _topicResolver = topicResolver;
     }
 
     /// <inheritdoc />
@@ -120,44 +83,45 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
             Directory.CreateDirectory(rootPath);
         }
 
-        CleanupLegacyMovieAndAccessibilityDirectories(rootPath);
-
         var topics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Curated popular series and blockbuster movie topics
-        if (config.VirtualLibrary.CuratedPopularOnly)
+        // 1. Dynamically discovered topics (live broadcaster catalogue + custom topics + subscriptions),
+        //    filtered through the shared recommendation dismissal store - identical basis to the
+        //    AnimeKai/Consumet sync, which also derives its candidates from live feeds instead of a static list.
+        if (_topicResolver != null)
         {
-            foreach (var series in DefaultPopularSeries)
+            foreach (var resolvedTopic in await _topicResolver.ResolveTopicsAsync(config, cancellationToken).ConfigureAwait(false))
             {
-                topics.Add(series);
-            }
-
-            foreach (var movieTopic in DefaultBlockbusterMovieTopics)
-            {
-                topics.Add(movieTopic);
+                topics.Add(resolvedTopic);
             }
         }
 
-        // 2. Custom topics
-        if (!string.IsNullOrWhiteSpace(config.VirtualLibrary.CustomTopics))
+        // 2. Fallback without resolver: custom topics and subscriptions only.
+        if (topics.Count == 0)
         {
-            foreach (var t in config.VirtualLibrary.CustomTopics.Split(TopicSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (!string.IsNullOrWhiteSpace(config.VirtualLibrary.CustomTopics))
             {
-                topics.Add(t);
-            }
-        }
-
-        // 3. Subscription topics
-        if (config.VirtualLibrary.IncludeSubscriptions)
-        {
-            foreach (var sub in config.Subscriptions)
-            {
-                if (!string.IsNullOrWhiteSpace(sub.Name))
+                foreach (var t in config.VirtualLibrary.CustomTopics.Split(TopicSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    topics.Add(sub.Name);
+                    topics.Add(t);
+                }
+            }
+
+            if (config.VirtualLibrary.IncludeSubscriptions)
+            {
+                foreach (var sub in config.Subscriptions)
+                {
+                    if (!string.IsNullOrWhiteSpace(sub.Name))
+                    {
+                        topics.Add(sub.Name);
+                    }
                 }
             }
         }
+
+        _activeTopics = topics;
+
+        CleanupLegacyMovieAndAccessibilityDirectories(rootPath);
 
         if (topics.Count == 0)
         {
@@ -258,7 +222,7 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
                 continue;
             }
 
-            var isPopularSeries = DefaultPopularSeries.Any(s => string.Equals(s, item.Topic, StringComparison.OrdinalIgnoreCase));
+            var isPopularSeries = _activeTopics.Contains(item.Topic);
             var seasonNum = videoInfo?.SeasonNumber;
             var episodeNum = videoInfo?.EpisodeNumber ?? videoInfo?.AbsoluteEpisodeNumber;
             if (!seasonNum.HasValue && (isPopularSeries || videoInfo?.IsShow == true) && episodeNum.HasValue)
@@ -483,7 +447,7 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
                                        dirName.Contains("| Krimi", StringComparison.OrdinalIgnoreCase) ||
                                        dirName.Contains("| Drama", StringComparison.OrdinalIgnoreCase) ||
                                        dirName.Contains("| Komödie", StringComparison.OrdinalIgnoreCase) ||
-                                       DefaultPopularSeries.Any(s => dirName.StartsWith(s + " - ", StringComparison.OrdinalIgnoreCase) || string.Equals(dirName, s, StringComparison.OrdinalIgnoreCase));
+                                       _activeTopics.Any(s => dirName.StartsWith(s + " - ", StringComparison.OrdinalIgnoreCase) || string.Equals(dirName, s, StringComparison.OrdinalIgnoreCase));
                     }
 
                     if (isAccessibility || isDirtyMovie)

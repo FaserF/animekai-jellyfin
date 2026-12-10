@@ -232,6 +232,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddTransient<IMissingEpisodeService, MissingEpisodeService>();
         serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, MissingEpisodesSyncTask>();
         serviceCollection.AddTransient<IVirtualLibrarySyncService, VirtualLibrarySyncService>();
+        serviceCollection.AddTransient<IMediathekTopicResolver, MediathekTopicResolver>();
         serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, SyncVirtualMediathekLibraryTask>();
         serviceCollection.AddTransient<IMediaMergeService, MediaMergeService>();
         serviceCollection.AddSingleton<MediaBrowser.Model.Tasks.IScheduledTask, MediaInstanceMergeTask>();
