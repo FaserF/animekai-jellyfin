@@ -56,43 +56,43 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             var baseUrl = !string.IsNullOrWhiteSpace(config?.ApiBaseUrl) ? config.ApiBaseUrl : "https://rezeroperfect.run/";
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
 
         serviceCollection.AddHttpClient<IRezeroDownloadService, RezeroDownloadService>(client =>
         {
             client.Timeout = Timeout.InfiniteTimeSpan;
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
 
         serviceCollection.AddHttpClient<OnePaceStreamProvider>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (OnePaceSync)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (OnePaceSync)");
         });
 
         serviceCollection.AddHttpClient<ConsumetStreamProvider>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (ConsumetGateway)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (ConsumetGateway)");
         });
 
         serviceCollection.AddHttpClient<MovieTvConsumetClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (MovieTvGateway)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (MovieTvGateway)");
         });
 
         serviceCollection.AddHttpClient<NarutoKaiStreamProvider>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (NarutoKaiSync)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (NarutoKaiSync)");
         });
 
         serviceCollection.AddHttpClient<BleachKaiStreamProvider>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (BleachKaiSync)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (BleachKaiSync)");
         });
 
         // Register Providers
@@ -107,44 +107,44 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHttpClient<AniSkipService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
         serviceCollection.AddHttpClient<SeerrBridgeService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
         serviceCollection.AddHttpClient<NewznabIndexerService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(25);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
         serviceCollection.AddSingleton<AnimeDownloadEmulationService>();
         serviceCollection.AddSingleton<AnimeRequestService>();
         serviceCollection.AddHttpClient<AnimeRcloneMigrationService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(60);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (Migration)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (Migration)");
         });
         serviceCollection.AddHttpClient<VpnRoutingService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (VPN)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (VPN)");
         });
         serviceCollection.AddHttpClient<YouTubeFanDubService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (YouTubeFanDub)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (YouTubeFanDub)");
         });
         serviceCollection.AddHttpClient<CloudStreamGatewayClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (CloudStreamGateway)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (CloudStreamGateway)");
         });
         serviceCollection.AddHttpClient<TrackerSyncService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (TrackerSync)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (TrackerSync)");
         });
         serviceCollection.AddSingleton<IAnimeStreamProvider, CloudStreamFallbackProvider>();
         serviceCollection.AddSingleton<AnimeVirtualStore>();
@@ -165,7 +165,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHttpClient<OmniRouteChatClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(90);
-            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/0.2 (AiRecommendations)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2 (AiRecommendations)");
         });
         serviceCollection.AddSingleton<RecommendationDismissalStore>();
         serviceCollection.AddSingleton<UserTasteProfileService>();

@@ -27,7 +27,7 @@
 <body>
   <div class="wrap">
     <div class="hdr">
-      <h2>AnimeKai &amp; Seerr Request Portal</h2>
+      <h2>StreamHub &amp; Seerr Request Portal</h2>
       <div class="search">
         <input id="q" type="search" placeholder="Search anime (e.g. Frieren, One Piece, Naruto)..." />
         <button id="btnSearch">Search</button>
@@ -45,7 +45,7 @@
       return token ? { 'Authorization': 'MediaBrowser Token="' + token + '"', 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
     };
     async function loadDiscover(q) {
-      const url = '/AnimeKai/Discover' + (q ? '?query=' + encodeURIComponent(q) : '');
+      const url = '/StreamHub/Discover' + (q ? '?query=' + encodeURIComponent(q) : '');
       const res = await fetch(url, { headers: authHeaders() });
       const items = res.ok ? await res.json() : [];
       const grid = document.getElementById('grid');
@@ -61,7 +61,7 @@
     }
     async function requestAnime(title, slug, tmdbId, btn) {
       btn.disabled = true; btn.textContent = 'Requesting...';
-      const res = await fetch('/AnimeKai/Request', {
+      const res = await fetch('/StreamHub/Request', {
         method: 'POST', headers: authHeaders(),
         body: JSON.stringify({ title, slug, tmdbId })
       });
@@ -69,7 +69,7 @@
       loadRequests();
     }
     async function loadRequests() {
-      const res = await fetch('/AnimeKai/Requests', { headers: authHeaders() });
+      const res = await fetch('/StreamHub/Requests', { headers: authHeaders() });
       const rows = res.ok ? await res.json() : [];
       document.getElementById('reqs').innerHTML = rows.map(r => `
         <div class="req-row"><span><b>${r.title}</b> — ${r.message}</span><span class="badge">${r.status}</span></div>`).join('');
