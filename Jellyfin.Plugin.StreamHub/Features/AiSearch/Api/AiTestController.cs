@@ -43,7 +43,7 @@ public sealed class AiTestController : ControllerBase
         _chat = chat;
     }
 
-    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
 
     /// <summary>Tests connection to a specified or configured chat endpoint.</summary>
     [HttpPost("TestChat")]

@@ -78,7 +78,7 @@ public class IndexBuilder
     /// <returns>The build outcome.</returns>
     public async Task<IndexBuildResult?> BuildAsync(IProgress<double>? progress, CancellationToken cancellationToken)
     {
-        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
         var target = EmbeddingsTarget.FromConfiguration(config);
         if (target is null)
         {
@@ -118,7 +118,7 @@ public class IndexBuilder
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
-        var kinds = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.IndexTvShows
+        var kinds = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch.IndexTvShows
             ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode }
             : new[] { BaseItemKind.Movie };
         var items = _libraryManager.GetItemList(new InternalItemsQuery
@@ -127,7 +127,7 @@ public class IndexBuilder
             Recursive = true,
             IsVirtualItem = false,
         }).Where(item => !string.IsNullOrWhiteSpace(item.Name)).ToList();
-        items = _scope.Filter(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration, items).ToList();
+        items = _scope.Filter(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch, items).ToList();
 
         // Reuse vectors whose document (and model/prefix) did not change.
         var previous = ReusableEntries(target.Model);

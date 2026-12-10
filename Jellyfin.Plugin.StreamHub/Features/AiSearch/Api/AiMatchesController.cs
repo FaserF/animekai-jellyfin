@@ -72,7 +72,7 @@ public class AiMatchesController : ControllerBase
         _logger = logger;
     }
 
-    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
 
     /// <summary>
     /// Meaning-based matches for a search term that Jellyfin's title search

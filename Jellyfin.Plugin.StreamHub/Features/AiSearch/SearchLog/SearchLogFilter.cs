@@ -54,7 +54,7 @@ public sealed class SearchLogFilter : IAsyncActionFilter
         var searchTerm = string.Empty;
         try
         {
-            shouldLog = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.LogSearches
+            shouldLog = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch.LogSearches
                 && TryGetSearchTerm(context.HttpContext.Request.Query, out searchTerm);
         }
         catch (Exception ex)

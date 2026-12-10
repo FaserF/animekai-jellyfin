@@ -82,7 +82,7 @@ public sealed class IndexHtmlScriptMiddleware
         {
             // Read live: the option can be flipped without a restart, so every
             // request re-checks it rather than trusting a cached decision.
-            bytes = ScriptWanted(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration)
+            bytes = ScriptWanted(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch)
                 ? AddScriptTag(context, bytes)
                 : StripScriptTag(context, bytes);
 

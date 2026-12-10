@@ -196,7 +196,7 @@ public sealed class SearchLogWriter : IHostedService
                 return;
             }
 
-            var retentionDays = Math.Clamp(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.SearchLogRetentionDays, 1, 365);
+            var retentionDays = Math.Clamp(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch.SearchLogRetentionDays, 1, 365);
             var cutoff = DateTime.UtcNow.Date.AddDays(-retentionDays);
             foreach (var file in Directory.EnumerateFiles(_dir, "*.jsonl"))
             {

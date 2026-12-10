@@ -87,7 +87,7 @@ public sealed class SemanticSearchProvider : IInternalSearchProvider
     /// <inheritdoc />
     public int Priority => 50;
 
-    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
 
     /// <summary>
     /// Whether semantic matching can run at all with this configuration, and

@@ -50,7 +50,7 @@ public class SearchLogController : ControllerBase
 
         Response.Headers["Cache-Control"] = "no-store";
 
-        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
         var cappedLimit = Math.Clamp(limit, 1, 5000);
         var fromUtc = from?.ToUniversalTime();
         var toUtc = to?.ToUniversalTime();

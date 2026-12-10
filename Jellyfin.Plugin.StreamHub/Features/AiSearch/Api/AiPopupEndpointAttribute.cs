@@ -19,7 +19,7 @@ public sealed class AiPopupEndpointAttribute : ActionFilterAttribute
     /// <inheritdoc />
     public override void OnActionExecuting(ActionExecutingContext context)
     {
-        if (Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.NativeSearchOnly)
+        if (Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch.NativeSearchOnly)
         {
             context.Result = new StatusCodeResult(StatusCodes.Status404NotFound);
             return;

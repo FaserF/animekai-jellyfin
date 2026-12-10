@@ -41,7 +41,7 @@ public class WebInjectionHostedService : IHostedService
         {
             // Script not needed: keep the on-disk copy clean too, so it does not
             // carry a dead tag left over from before the options changed.
-            if (IndexHtmlScriptMiddleware.ScriptWanted(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration))
+            if (IndexHtmlScriptMiddleware.ScriptWanted(Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch))
             {
                 Inject();
             }

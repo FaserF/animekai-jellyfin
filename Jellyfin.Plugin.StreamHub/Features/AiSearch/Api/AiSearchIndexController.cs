@@ -64,7 +64,7 @@ public class AiSearchIndexController : ControllerBase
 
     private object BuildStatus(bool building = false)
     {
-        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+        var config = Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
         var target = EmbeddingsTarget.FromConfiguration(config);
         var snapshot = _index.Current;
         var lastRun = _builder.LastRun;

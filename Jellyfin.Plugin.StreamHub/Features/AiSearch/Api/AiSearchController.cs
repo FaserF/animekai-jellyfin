@@ -149,7 +149,7 @@ public class AiSearchController : ControllerBase
         "Surprise me. From the candidates, pick a delightfully varied, unexpected mix I might enjoy " +
         "but would not think to search for. Favor variety across genres and eras over obvious blockbusters.";
 
-    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration;
+    private static PluginConfiguration Config => Jellyfin.Plugin.StreamHub.Plugin.Instance!.Configuration.AiSearch;
 
     private static bool IsRemoteRetrieval =>
         string.Equals(Config.RetrievalMode, "remote", StringComparison.OrdinalIgnoreCase);
