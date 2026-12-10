@@ -220,6 +220,7 @@ public class AnimeRequestService
 
         var colonIdx = title.IndexOf(':');
         var baseQuery = (colonIdx > 2 ? title[..colonIdx] : title).Trim();
+        baseQuery = Regex.Replace(baseQuery, @"\s+(?:Season\s+\d+|\d+(?:nd|rd|th)\s+Season|Part\s+\d+)\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
         var normBase = Regex.Replace(baseQuery.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
         if (normBase.Length < 3)
         {
