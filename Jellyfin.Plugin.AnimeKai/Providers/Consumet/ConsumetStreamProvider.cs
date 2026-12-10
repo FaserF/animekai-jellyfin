@@ -236,12 +236,25 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     {
                         var exactTv = Path.Combine("/data/tv", title);
                         if (Directory.Exists(exactTv)) return exactTv;
+                        var norm = new string(CleanDirKey(title).Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                        if (tvDirIndex.Exact.TryGetValue(norm, out var cachedExact) &&
+                            cachedExact.StartsWith("/data/tv", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return cachedExact;
+                        }
+
+                        var normTokens = StripStopWords(CleanDirKey(title));
+                        if (normTokens.Length >= 20 &&
+                            tvDirIndex.Tokens.TryGetValue(normTokens, out var cachedTok) &&
+                            cachedTok.StartsWith("/data/tv", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return cachedTok;
+                        }
+
                         var exactRoot = Path.Combine(tvRoot, title);
                         if (Directory.Exists(exactRoot)) return exactRoot;
-                        var norm = new string(CleanDirKey(title).Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-                        if (tvDirIndex.Exact.TryGetValue(norm, out var cachedExact)) return cachedExact;
-                        var normTokens = StripStopWords(CleanDirKey(title));
-                        if (normTokens.Length >= 20 && tvDirIndex.Tokens.TryGetValue(normTokens, out var cachedTok)) return cachedTok;
+                        if (cachedExact != null) return cachedExact;
+                        if (normTokens.Length >= 20 && tvDirIndex.Tokens.TryGetValue(normTokens, out var fallbackTok)) return fallbackTok;
                         return exactRoot;
                     }
                     var probeTvDir = ResolveShowDir(resolvedTvRoot, safeTitle);
