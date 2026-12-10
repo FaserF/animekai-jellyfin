@@ -814,6 +814,54 @@
                         </div>
                     </div>
 
+                    <!-- AI Semantic Search Section -->
+                    <div class="verticalSection" style="margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 16px;">
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input is="emby-checkbox" type="checkbox" id="chkAiSearchEnabled" />
+                                <span style="font-size: 1.2em; font-weight: bold;">Enable AI Semantic Search &amp; Natural-Language Discovery</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Integrates local vector embeddings + natural-language search popup and native Jellyfin semantic fallback (ported from jellyfin-plugin-ai-search).
+                            </div>
+                        </div>
+                        <div id="sectionAiSearchSettings" style="display: none; padding-left: 16px; border-left: 2px solid #9c27b0; margin-top: 12px;">
+                            <div class="checkboxContainer checkboxContainer-withDescription">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkAiSemanticSearchEnabled" />
+                                    <span>Enable Semantic Search Inside Native Jellyfin Search</span>
+                                </label>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiEmbeddingEndpoint">Embedding Endpoint URL</label>
+                                <input is="emby-input" type="url" id="txtAiEmbeddingEndpoint" class="emby-input" placeholder="http://omniroute:20128/v1/embeddings" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiEmbeddingModel">Embedding Model</label>
+                                <input is="emby-input" type="text" id="txtAiEmbeddingModel" class="emby-input" placeholder="text-embedding-3-small" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiEmbeddingApiKey">Embedding API Key</label>
+                                <input is="emby-input" type="password" id="txtAiEmbeddingApiKey" class="emby-input" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiChatEndpoint">Chat Endpoint URL (Optional Reranking)</label>
+                                <input is="emby-input" type="url" id="txtAiChatEndpoint" class="emby-input" placeholder="http://omniroute:20128/v1/chat/completions" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiChatModel">Chat Model</label>
+                                <input is="emby-input" type="text" id="txtAiChatModel" class="emby-input" placeholder="auto/fast" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtAiChatApiKey">Chat API Key</label>
+                                <input is="emby-input" type="password" id="txtAiChatApiKey" class="emby-input" />
+                            </div>
+                            <button is="emby-button" type="button" id="btnAiRebuildIndex" class="raised">
+                                <span>Rebuild Semantic Vector Index</span>
+                            </button>
+                        </div>
+                    </div>
+
                     <details style="margin-top: 18px;">
                         <summary style="cursor: pointer; font-weight: 600;">Dismissed / Already Seen Titles (<span id="recDismissedCount">0</span>)</summary>
                         <div id="recDismissedList" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px;"></div>
@@ -992,6 +1040,17 @@
                     page.querySelector("#txtMediathekMoviePath").value = (med.Paths && med.Paths.DefaultSubscriptionMoviePath) || "/data/mediathek/movies";
                     page.querySelector("#selectStorageBackend").value = config.StorageBackend || "Auto";
                     page.querySelector("#txtPostgresConnectionString").value = config.PostgresConnectionString || "";
+
+                    var ai = config.AiSearch || {};
+                    page.querySelector("#chkAiSearchEnabled").checked = ai.Enabled !== false;
+                    page.querySelector("#chkAiSemanticSearchEnabled").checked = ai.SemanticSearchEnabled !== false;
+                    page.querySelector("#txtAiEmbeddingEndpoint").value = ai.EmbeddingEndpointUrl || "";
+                    page.querySelector("#txtAiEmbeddingModel").value = ai.EmbeddingModel || "";
+                    page.querySelector("#txtAiEmbeddingApiKey").value = ai.EmbeddingApiKey || "";
+                    page.querySelector("#txtAiChatEndpoint").value = ai.ChatEndpointUrl || "";
+                    page.querySelector("#txtAiChatModel").value = ai.Model || "auto/fast";
+                    page.querySelector("#txtAiChatApiKey").value = ai.ChatApiKey || "";
+                    toggleSection("chkAiSearchEnabled", "sectionAiSearchSettings");
                     page.querySelector("#chkMediathekTrending").checked = med.EnableMediathekTrending === true;
                     page.querySelector("#txtMediathekTrendingChannels").value = med.MediathekTrendingChannels || "ARD,ZDF,ARTE.DE,3Sat";
                     page.querySelector("#txtMediathekTrendingLimit").value = med.MediathekTrendingLimit || 15;
@@ -1066,6 +1125,19 @@
                 });
                 page.querySelector("#chkEnableMediathek").addEventListener("change", function () {
                     toggleSection("chkEnableMediathek", "sectionMediathekSettings");
+                });
+                page.querySelector("#chkAiSearchEnabled").addEventListener("change", function () {
+                    toggleSection("chkAiSearchEnabled", "sectionAiSearchSettings");
+                });
+                page.querySelector("#btnAiRebuildIndex").addEventListener("click", function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({ type: "POST", url: ApiClient.getUrl("AiSearch/RebuildIndex") }).then(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert({ message: "Semantic vector index rebuild triggered." });
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert({ message: "Failed to trigger semantic index rebuild." });
+                    });
                 });
                 page.querySelector("#btnMediathekSmartRequest").addEventListener("click", function () {
                     var q = page.querySelector("#txtMediathekReqQuery").value.trim();
@@ -1253,6 +1325,16 @@
                         config.Mediathek.Merging.Enabled = page.querySelector("#chkMediathekMerging").checked;
                         config.StorageBackend = page.querySelector("#selectStorageBackend").value || "Auto";
                         config.PostgresConnectionString = page.querySelector("#txtPostgresConnectionString").value.trim();
+
+                        config.AiSearch = config.AiSearch || {};
+                        config.AiSearch.Enabled = page.querySelector("#chkAiSearchEnabled").checked;
+                        config.AiSearch.SemanticSearchEnabled = page.querySelector("#chkAiSemanticSearchEnabled").checked;
+                        config.AiSearch.EmbeddingEndpointUrl = page.querySelector("#txtAiEmbeddingEndpoint").value.trim();
+                        config.AiSearch.EmbeddingModel = page.querySelector("#txtAiEmbeddingModel").value.trim();
+                        config.AiSearch.EmbeddingApiKey = page.querySelector("#txtAiEmbeddingApiKey").value.trim();
+                        config.AiSearch.ChatEndpointUrl = page.querySelector("#txtAiChatEndpoint").value.trim();
+                        config.AiSearch.Model = page.querySelector("#txtAiChatModel").value.trim() || "auto/fast";
+                        config.AiSearch.ChatApiKey = page.querySelector("#txtAiChatApiKey").value.trim();
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);

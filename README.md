@@ -35,6 +35,7 @@
   - **AnimeKai (`/data/animekai`):** *Re:Zero - The Perfect Run*, *One Pace*, *Naruto Kai*, *Bleach Kai*, *Consumet* (HiAnime/Zoro/AnimePahe), and *YouTube Fan-Dub* fallbacks.
   - **Live-Action Movies & TV (`/data/streams/{movies,tv}`):** *MovieTv* (Consumet/FMHY) and *CloudStream* channel parity.
   - **Mediathek (`/data/mediathek/{tv,movies}`):** ARD, ZDF, ORF, SRF, KiKA, ARTE, and 3sat via MediathekViewWeb (`.strm` or local downloads, smart subscriptions, missing-episode sync, instance merging, Top Streams, and Recommendations).
+- **AI Semantic Search & Discovery:** Built-in vector embedding index, natural-language search popup, and native Jellyfin search fallback (ported from `jellyfin-plugin-ai-search`).
 - **Inline Specials & Companion Movies:** Automatically places `Season 00` specials and companion anime movies chronologically inside their parent seasons.
 - **Universal Intro/Outro & Chapters:** Native Jellyfin `IMediaSegmentProvider` powered by local NFO markers, AniSkip v2 (`op`/`ed`/`mixed-op`/`mixed-ed`/`recap`), and Consumet fallback across both `.strm` and `.mkv`/`.mp4` episodes.
 - **Seerr & `*Arr` Ready:** Non-blocking `/StreamHub/Request` portal with Seerr discovery/notifications plus Newznab (`/StreamHub/Newznab`) and SABnzbd (`/StreamHub/Sabnzbd`) emulation.

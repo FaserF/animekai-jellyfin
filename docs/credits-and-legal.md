@@ -24,6 +24,7 @@
 | **[Jellyfin.Plugin.YouTube (FaserF)](https://github.com/FaserF/youtube-jellyfin)** | Companion plugin providing YouTube Fan-Dub audio muxing & standalone playback. |
 | **[jellyfin-plugin-MediathekViewDL (CatNoir2006)](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL)** | Upstream MediathekViewWeb integration, download queue, subscription processor, NFO/FFmpeg handlers, missing-episode sync, and instance merging. |
 | **[MediathekViewWeb](https://mediathekviewweb.de/)** | Public-service broadcaster VOD search & metadata API (ARD, ZDF, ORF, SRF, KiKA, ARTE, 3sat). |
+| **[jellyfin-plugin-ai-search (Franciskid / FaserF)](https://github.com/Franciskid/jellyfin-plugin-ai-search)** | Semantic vector index, natural-language search popup, and native Jellyfin search fallback. |
 
 ---
 

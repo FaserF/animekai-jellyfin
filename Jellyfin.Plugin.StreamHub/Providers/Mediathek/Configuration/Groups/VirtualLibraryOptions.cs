@@ -37,7 +37,10 @@ public class VirtualLibraryOptions
     public string CustomTopics { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether only curated popular/trending series and blockbuster movies should be synced.
+    /// Gets or sets a value indicating whether the virtual library should discover its topics from the live
+    /// broadcaster catalogue (most frequently updated topics of the last weeks) instead of only custom topics
+    /// and subscriptions. No static title list is involved; the same dismissal store as the AnimeKai
+    /// recommendations filters the result. It additionally gates the feature-film duration filter.
     /// Default is true.
     /// </summary>
     public bool CuratedPopularOnly { get; set; } = true;
