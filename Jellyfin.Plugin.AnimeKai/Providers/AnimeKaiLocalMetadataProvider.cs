@@ -85,7 +85,9 @@ internal static class AnimeKaiNfoReader
             var baseItemPath = itemPath
                 .Replace(" - [English (Dub)].strm", ".nfo", StringComparison.OrdinalIgnoreCase)
                 .Replace(" - [Japanese (Sub)].strm", ".nfo", StringComparison.OrdinalIgnoreCase);
-            return File.Exists(baseItemPath) ? baseItemPath : null;
+            return baseItemPath.EndsWith(".nfo", StringComparison.OrdinalIgnoreCase) && File.Exists(baseItemPath)
+                ? baseItemPath
+                : null;
         }
 
         return null;

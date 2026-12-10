@@ -59,7 +59,30 @@ public class AnimeMediaSegmentProvider : IMediaSegmentProvider
     /// <inheritdoc />
     public ValueTask<bool> Supports(BaseItem item)
     {
-        return ValueTask.FromResult(item is Episode && !string.IsNullOrWhiteSpace(item.Path));
+        if (item is not Episode ep || string.IsNullOrWhiteSpace(ep.Path))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        if (AnimeKaiNfoReader.IsAnimeKaiPath(ep.Path))
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        var hasAnimeProviderId = ep.ProviderIds != null && (
+            ep.ProviderIds.ContainsKey("Anilist") ||
+            ep.ProviderIds.ContainsKey("Mal") ||
+            ep.ProviderIds.ContainsKey("AniDb") ||
+            ep.ProviderIds.ContainsKey("Kitsu"));
+        if (hasAnimeProviderId)
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        var isAnimeSeries = ep.Series?.Genres?.Any(g =>
+            g.Contains("Anime", StringComparison.OrdinalIgnoreCase) ||
+            g.Contains("Animation", StringComparison.OrdinalIgnoreCase)) == true;
+        return ValueTask.FromResult(isAnimeSeries);
     }
 
     /// <inheritdoc />
