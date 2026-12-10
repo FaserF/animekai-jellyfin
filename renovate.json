@@ -29,6 +29,17 @@
         "digest"
       ],
       "enabled": false
+    },
+    {
+      "description": "Keep Jellyfin.Controller and Jellyfin.Model on 12.1.x (matches production Jellyfin EF Core 10.0 runtime)",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "Jellyfin.Controller",
+        "Jellyfin.Model"
+      ],
+      "allowedVersions": "<12.2.0"
     }
   ]
 }

@@ -29,6 +29,17 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string PublicServerUrl { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the database backend ("Auto", "SQLite", or "Postgres").
+    /// Defaults to "Auto" (uses Postgres when PostgresConnectionString is set, otherwise SQLite).
+    /// </summary>
+    public string StorageBackend { get; set; } = "Auto";
+
+    /// <summary>
+    /// Gets or sets the optional PostgreSQL connection string for Mediathek history/state storage.
+    /// </summary>
+    public string PostgresConnectionString { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the dedicated anime storage root (e.g. /data/animekai)
     /// should be automatically registered as a media path in Jellyfin's primary TV library ("Serien").
     /// Eliminates the need for symlinks and MergerFS cross-filesystem overhead.

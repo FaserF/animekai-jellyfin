@@ -67,6 +67,18 @@
                             <input is="emby-input" type="url" id="txtPublicServerUrl" name="PublicServerUrl" class="emby-input" placeholder="https://jellyfin.example.com" />
                             <div class="fieldDescription">Optional public Jellyfin URL (e.g. https://stream.example.com) used to rewrite Re:Zero HLS .strm files to seekable MKV remux endpoints. Leave blank to use upstream HLS URLs directly.</div>
                         </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectStorageBackend">Database Backend (Mediathek History &amp; State)</label>
+                            <select is="emby-select" id="selectStorageBackend" class="emby-select">
+                                <option value="Auto">Auto (PostgreSQL when connection string set, otherwise SQLite)</option>
+                                <option value="SQLite">SQLite (Default local file)</option>
+                                <option value="Postgres">PostgreSQL</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtPostgresConnectionString">PostgreSQL Connection String (Optional)</label>
+                            <input is="emby-input" type="text" id="txtPostgresConnectionString" class="emby-input" placeholder="Host=postgres;Port=5432;Database=streamhub;Username=jellyfin;Password=..." />
+                        </div>
                         <div class="inputContainer" id="containerDefaultTargetLibrary" style="display: none;">
                             <label class="inputLabel inputLabelUnfocused" for="txtDefaultTargetLibraryPath">Legacy Target TV Library Path (Optional Override)</label>
                             <input is="emby-input" type="text" id="txtDefaultTargetLibraryPath" name="DefaultTargetLibraryPath" class="emby-input" placeholder="/data/tv" />
@@ -978,6 +990,8 @@
                     page.querySelector("#chkMediathekAutoRegister").checked = med.AutoRegisterMediathekLibraryPath !== false;
                     page.querySelector("#txtMediathekShowPath").value = (med.Paths && med.Paths.DefaultSubscriptionShowPath) || "/data/mediathek/tv";
                     page.querySelector("#txtMediathekMoviePath").value = (med.Paths && med.Paths.DefaultSubscriptionMoviePath) || "/data/mediathek/movies";
+                    page.querySelector("#selectStorageBackend").value = config.StorageBackend || "Auto";
+                    page.querySelector("#txtPostgresConnectionString").value = config.PostgresConnectionString || "";
                     page.querySelector("#chkMediathekTrending").checked = med.EnableMediathekTrending === true;
                     page.querySelector("#txtMediathekTrendingChannels").value = med.MediathekTrendingChannels || "ARD,ZDF,ARTE.DE,3Sat";
                     page.querySelector("#txtMediathekTrendingLimit").value = med.MediathekTrendingLimit || 15;
@@ -1237,6 +1251,8 @@
                         config.Mediathek.VirtualLibrary.Enabled = page.querySelector("#chkMediathekVirtualLibrary").checked;
                         config.Mediathek.Merging = config.Mediathek.Merging || {};
                         config.Mediathek.Merging.Enabled = page.querySelector("#chkMediathekMerging").checked;
+                        config.StorageBackend = page.querySelector("#selectStorageBackend").value || "Auto";
+                        config.PostgresConnectionString = page.querySelector("#txtPostgresConnectionString").value.trim();
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);

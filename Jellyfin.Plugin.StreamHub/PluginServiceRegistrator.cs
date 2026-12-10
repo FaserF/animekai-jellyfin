@@ -177,6 +177,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHttpClient<IMediathekViewApiClient, MediathekViewApiClient>("StreamHubMediathekApiClient");
         serviceCollection.AddDbContext<MediathekViewDlDbContext>(options =>
         {
+            var cfg = Plugin.Instance?.Configuration;
+            var backend = cfg?.StorageBackend ?? "Auto";
+            var pgConn = cfg?.PostgresConnectionString;
+            bool usePostgres = !string.IsNullOrWhiteSpace(pgConn) &&
+                (string.Equals(backend, "Postgres", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(backend, "Auto", StringComparison.OrdinalIgnoreCase));
+
+            if (usePostgres)
+            {
+                options.UseNpgsql(pgConn);
+                return;
+            }
+
             var dataDir = Plugin.Instance?.DataFolderPath ?? Path.Combine(Path.GetTempPath(), "streamhub");
             var dbPath = Path.Combine(dataDir, "mediathek-dl.db");
             var dbDir = Path.GetDirectoryName(dbPath);
