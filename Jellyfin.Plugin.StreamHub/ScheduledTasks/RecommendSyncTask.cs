@@ -38,7 +38,7 @@ public class RecommendSyncTask : IScheduledTask
     public string Description => "Analyzes user watch history (Jellyfin, Emby, AnimeKai), applies configured quality/genre/year filters, and provisions recommendations to Seerr or AnimeKai.";
 
     /// <inheritdoc />
-    public string Category => "Live TV & Streaming";
+    public string Category => "StreamHub";
 
     /// <inheritdoc />
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

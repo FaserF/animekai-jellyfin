@@ -8,7 +8,7 @@ public static class Constants
     /// <summary>
     /// The Category for the Scheduled Tasks of the Mediathek module.
     /// </summary>
-    public const string SchedTaskCat = "StreamHub - Mediathek";
+    public const string SchedTaskCat = "StreamHub";
 
     /// <summary>
     /// The prefix for channel IDs of channels provided by the Mediathek module.

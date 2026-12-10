@@ -33,7 +33,7 @@ public class BuildIndexScheduledTask : IScheduledTask, IConfigurableScheduledTas
     public string Description => "Embeds new or changed movies for the AI Search semantic index (direct mode).";
 
     /// <inheritdoc />
-    public string Category => "AI Search";
+    public string Category => "StreamHub";
 
     /// <inheritdoc />
     public bool IsHidden => false;

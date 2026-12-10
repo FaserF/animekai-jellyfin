@@ -38,7 +38,7 @@ public sealed class PruneDynamicAnimeStrmTask : IScheduledTask
     public string Name => "Prune Dynamic AnimeKai .strm Catalogs (Preserve Fan-Edits)";
     public string Key => "PruneDynamicAnimeStrmTask";
     public string Description => "Deletes dynamic Consumet and Movies/TV .strm/.nfo files while keeping Re:Zero, One Pace, Naruto Kai, and Bleach Kai intact.";
-    public string Category => "Anime Kai & Fan-Edits";
+    public string Category => "StreamHub";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

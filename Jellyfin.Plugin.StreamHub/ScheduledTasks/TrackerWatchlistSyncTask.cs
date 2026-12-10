@@ -31,7 +31,7 @@ public class TrackerWatchlistSyncTask : IScheduledTask
     public string Name => "AnimeKai Tracker Watchlist Sync";
     public string Key => "AnimeKaiTrackerWatchlistSync";
     public string Description => "Imports AniList/MAL/Simkl watchlist titles into Consumet subscribed shows (opt-in).";
-    public string Category => "Anime Kai";
+    public string Category => "StreamHub";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
     {
