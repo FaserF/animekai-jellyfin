@@ -17,6 +17,11 @@ public partial class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the AI Semantic Search &amp; Natural-Language Discovery configuration.
     /// </summary>
     public Features.AiSearch.Configuration.PluginConfiguration AiSearch { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the direct streaming channels, lossless music, playlist import, and OpenSubsonic configuration.
+    /// </summary>
+    public Features.Streaming.Configuration.StreamingConfiguration Streaming { get; set; } = new();
     // ==========================================
     // Global & Storage Settings
     // ==========================================

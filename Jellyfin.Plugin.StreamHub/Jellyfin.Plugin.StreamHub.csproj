@@ -73,6 +73,10 @@
     <EmbeddedResource Include="Features\AiSearch\Web\ai-search.js" />
     <None Remove="thumb.png" />
     <EmbeddedResource Include="thumb.png" />
+    <EmbeddedResource Include="Artwork\anime.png" />
+    <EmbeddedResource Include="Artwork\popcorn.png" />
+    <EmbeddedResource Include="Artwork\music.png" />
+    <EmbeddedResource Include="Artwork\hub.png" />
   </ItemGroup>
 
   <ItemGroup>

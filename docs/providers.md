@@ -87,3 +87,24 @@ All external providers default to **disabled (`false`)** on a fresh install unti
 - **Provisioning Modes:** `Stream` (`.strm` pointers with pre-populated `IMediaSourceProvider` metadata) or `Download` (local FFmpeg/HTTPS video, subtitle, and audio downloads with SQLite duplicate protection).
 - **Smart Requesting & Subscriptions:** Maintain a curated list of shows via `Subscriptions` or `POST /StreamHub/Mediathek/Request` so only requested series/topics are provisioned.
 - **Additional Capabilities:** Missing Episodes Sync, Virtual Mediathek Library Sync, Multi-Source Instance Merging, `MediathekChannel`, Mediathek Top Streams, Mediathek Recommendations, Home Screen Sections, and Seerr/Newznab bridges (all independently configurable).
+
+---
+
+## Direct Streaming Channels (Zero-Proxy)
+
+All direct streaming channels and external providers are disabled by default and require explicit activation and user allowlisting under **Dashboard → Plugins → StreamHub → Direct Streaming Channels**.
+
+| Provider | Category | Discovery / ID | Notes |
+|---|---|---|---|
+| **HiAnime** | Anime | MyAnimeList ID | Separate English soft-subtitle track |
+| **AnimeGG** | Anime | Title search | Burned-in English subtitles |
+| **AnimeHeaven** | Anime | Title search | Burned-in English subtitles |
+| **FlixHQ** | Movies & TV | Title & Year | Separate English track |
+| **Astra** | Movies & TV | TMDB ID | Separate English tracks |
+| **Vidly** | Movies & TV | TMDB ID | Separate English tracks |
+| **VidBolt** | Movies & TV | TMDB ID | Separate English tracks |
+| **VidRift** | Movies & TV | TMDB ID | Up to 4K, separate English tracks |
+| **Rive** | Movies & TV | TMDB ID | English audio, up to 720p |
+| **Punkflix** | Movies & TV | TMDB ID | Separate English tracks |
+| **Monochrome** | Lossless Music | Monochrome ID / ISRC | CD & 24-bit FLAC, never transcoded |
+| **Deezer** | Music Catalog | Deezer ID / ISRC | Fallback catalog, charts & search |

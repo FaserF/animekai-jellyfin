@@ -155,3 +155,17 @@ All settings are managed via **Jellyfin Dashboard → Plugins → StreamHub** an
 | `TrackerAutoSubscribe` | `bool` | `false` | Automatically subscribes tracked watchlist anime in Consumet. |
 | `EnableOnDemandDownload` | `bool` | `false` | Enables on-demand local remux downloads. |
 | `OnDemandDownloadPath` | `string` | `""` | Output path for on-demand downloads. |
+
+---
+
+## Direct Streaming, Music & OpenSubsonic (`Streaming.*`)
+
+- `Streaming.EnableStreamingChannels` (`bool`, default `false`): Master toggle for Anime, Movies & TV, Music, and Hub channels.
+- `Streaming.AllowedUserIds` (`string[]`): Jellyfin user GUIDs permitted to access direct channels, online search, `/StreamHub/Import`, and `/StreamHub/rest`.
+- `Streaming.StreamingNavigationMode` (`string`, default `"Channels"`): `"Channels"`, `"Hub"`, or `"Both"`.
+- `Streaming.TmdbApiKey` (`string`): TMDB API key or Read Access Token for Movies & TV direct channel.
+- `Streaming.FilmMaxHeight` (`int`, default `0`): Maximum resolution cap (`0` = 4K/unlimited, `1080`, `720`).
+- `Streaming.FilmPreferH264` (`bool`, default `true`): Prefer H.264 streams first to avoid transcoding.
+- `Streaming.MusicCacheMb` (`int`, default `4096`): On-disk FLAC song cache limit in MB (`0` disables caching).
+- `Streaming.EnablePlaylistImport` (`bool`, default `false`): Enables `/StreamHub/Import` and playlist URL search import.
+- `Streaming.EnableSubsonic` (`bool`, default `false`): Enables OpenSubsonic API at `/StreamHub/rest` with per-user app passwords.

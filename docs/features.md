@@ -62,3 +62,14 @@ All endpoints under `/StreamHub/*` (with legacy `/Rezero/*` compatibility):
 | `GET /StreamHub/Sabnzbd/api` | SABnzbd emulation API for Sonarr/Radarr. |
 | `GET /StreamHub/Vpn/Status` / `POST /StreamHub/Vpn/Start` | VPN proxy status and on-demand wake. |
 | `POST /StreamHub/Migration/{DryRun,Execute}` | Cloud/Rclone to `.strm` migration workflow. |
+
+---
+
+## Direct Streaming, Lossless Music, Playlist Import & OpenSubsonic
+
+- **SSRF-Safe HTTP & HLS Relay (`/StreamHub/Internal/Stream/*`):** Loopback-only, HMAC-authenticated playback tickets with DNS/IP validation (`SafeHttp`), HLS playlist rewriting, and image-prefix stripping.
+- **Parallel 7-Source Movies & TV Resolution:** Queries enabled film sources concurrently, presents all working sources as selectable versions in Jellyfin, and remembers user preferences.
+- **Lossless Music & Synced Lyrics:** Streams CD/24-bit FLAC from Monochrome with Deezer fallback, LRCLIB synced lyrics, ListenBrainz Instant Mix & Radio, "Your Year in Music" stats, and optional FLAC export of starred albums.
+- **Playlist Import (`/StreamHub/Import`):** Imports Spotify (links, Ctrl+A+C, JSON export), Apple Music (links, XML export), Deezer, CSV (Exportify/TuneMyMusic/Soundiiz), and plain text song lists matched by ISRC or metadata.
+- **OpenSubsonic API (`/StreamHub/rest`):** Compatible with Symfonium, Feishin, Tempo, and play:Sub using per-user app passwords.
+- **Catalog Cache & Circuit Breakers:** Stale-while-revalidate caching (`FreshCache`), request coalescing (`InFlight`), automatic health probing (`VideoProbe`, `MonochromeProbe`), and startup/6-hour catalog warming (`CatalogWarmer`).

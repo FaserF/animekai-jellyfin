@@ -25,6 +25,10 @@
 | **[jellyfin-plugin-MediathekViewDL (CatNoir2006)](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL)** | Upstream MediathekViewWeb integration, download queue, subscription processor, NFO/FFmpeg handlers, missing-episode sync, and instance merging. |
 | **[MediathekViewWeb](https://mediathekviewweb.de/)** | Public-service broadcaster VOD search & metadata API (ARD, ZDF, ORF, SRF, KiKA, ARTE, 3sat). |
 | **[jellyfin-plugin-ai-search (Franciskid / FaserF)](https://github.com/Franciskid/jellyfin-plugin-ai-search)** | Semantic vector index, natural-language search popup, and native Jellyfin search fallback. |
+| **[jellyfin-plugin-streamfin (mmrmagno)](https://github.com/mmrmagno/jellyfin-plugin-streamfin)** | Direct Anime, Movies &amp; TV (7-source parallel resolver), Lossless Music (Monochrome/Deezer), LRCLIB/ListenBrainz, Playlist Import, OpenSubsonic API, SSRF-safe HTTP/HLS relay, and catalog caching architecture. |
+| **[Seanime-Providers (Pal)](https://github.com/Seanime-contributions/Seanime-Providers)** | Upstream AnimeGG &amp; AnimeHeaven extraction approach (MIT). |
+| **[LRCLIB](https://lrclib.net/) &amp; [ListenBrainz](https://listenbrainz.org/)** | Synced lyrics and open music recommendation/radio APIs. |
+| **[Material Design Icons](https://github.com/Templarian/MaterialDesign)** | Shuriken, Popcorn, and Music channel icons (Apache-2.0). |
 
 ---
 

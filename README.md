@@ -18,7 +18,7 @@
 
 | Guide | What's Inside |
 |---|---|
-| **[Supported Providers](docs/providers.md)** | Re:Zero Perfect Run, One Pace, Naruto Kai, Bleach Kai, Consumet HLS, Non-Anime Movies/TV, CloudStream Channel, YouTube Fan-Dubs |
+| **[Supported Providers](docs/providers.md)** | Re:Zero Perfect Run, One Pace, Naruto Kai, Bleach Kai, Consumet HLS, Direct Anime (HiAnime/AnimeGG/AnimeHeaven), Direct Movies/TV (FlixHQ/Astra/VidRift/Vidly/VidBolt/Rive/Punkflix), Lossless Music (Monochrome FLAC/Deezer), CloudStream Channel, YouTube Fan-Dubs |
 | **[Configuration Reference](docs/configuration.md)** | Complete reference of all ~100 plugin settings, types, and defaults |
 | **[Consumet Proxy Setup](docs/consumet-setup.md)** | Docker Compose deployment, environment variables, DoH/HMAC security, and troubleshooting |
 | **[Seerr & `*Arr` Integration](docs/seerr-and-arr.md)** | Jellyseerr/Overseerr discovery & async requests + Prowlarr/Sonarr/Radarr Newznab & SABnzbd setup |
@@ -31,9 +31,10 @@
 ## 🌟 Highlights
 
 - **100% Direct HTTPS / Zero-Torrent:** Streams via direct TLS/HTTPS `.strm` pointers—zero BitTorrent swarms, zero DHT, zero seeding.
-- **Three Clean Content Categories:**
-  - **AnimeKai (`/data/animekai`):** *Re:Zero - The Perfect Run*, *One Pace*, *Naruto Kai*, *Bleach Kai*, *Consumet* (HiAnime/Zoro/AnimePahe), and *YouTube Fan-Dub* fallbacks.
-  - **Live-Action Movies & TV (`/data/streams/{movies,tv}`):** *MovieTv* (Consumet/FMHY) and *CloudStream* channel parity.
+- **Three Clean Content Categories + Direct Streaming Channels:**
+  - **AnimeKai (`/data/animekai`) & Direct Anime Channel:** *Re:Zero - The Perfect Run*, *One Pace*, *Naruto Kai*, *Bleach Kai*, *Consumet* (HiAnime/Zoro/AnimePahe), *Direct Anime* (HiAnime, AnimeGG, AnimeHeaven via AniList), and *YouTube Fan-Dub* fallbacks.
+  - **Live-Action Movies & TV (`/data/streams/{movies,tv}`) & Direct Film Channel:** *MovieTv* (Consumet/FMHY), *CloudStream* channel parity, and 7-source parallel TMDB direct streaming (*FlixHQ*, *Astra*, *VidRift*, *Vidly*, *VidBolt*, *Rive*, *Punkflix*) with H.264 priority & quality cap.
+  - **Lossless Music Channel & OpenSubsonic (`/StreamHub/rest`):** *Monochrome* (CD & 24-bit FLAC), *Deezer* fallback, *LRCLIB* synced lyrics, *ListenBrainz* Instant Mix/Radio, on-disk song cache, starred album FLAC export, and *Playlist Import* (`/StreamHub/Import` for Spotify, Apple Music, Deezer, CSV, JSON, XML).
   - **Mediathek (`/data/mediathek/{tv,movies}`):** ARD, ZDF, ORF, SRF, KiKA, ARTE, and 3sat via MediathekViewWeb (`.strm` or local downloads, smart subscriptions, missing-episode sync, instance merging, Top Streams, and Recommendations).
 - **AI Semantic Search & Discovery:** Built-in vector embedding index, natural-language search popup, and native Jellyfin search fallback (ported from `jellyfin-plugin-ai-search`).
 - **Inline Specials & Companion Movies:** Automatically places `Season 00` specials and companion anime movies chronologically inside their parent seasons.
@@ -77,4 +78,4 @@ dotnet test -c Release
 
 ## 🙏 Credits & Legal
 
-Built with ❤️ on [Jellyfin](https://jellyfin.org/), [Consumet](https://github.com/consumet/consumet.ts), [One Pace](https://onepace.net/), [Re:Zero - The Perfect Run](https://rezeroperfect.run/), [AniList](https://anilist.co/), [AniSkip](https://aniskip.com/), and [Jellyseerr](https://github.com/Fallenbagel/jellyseerr). See [Credits & Legal Notice](docs/credits-and-legal.md) for full attribution and disclaimers.
+Built with ❤️ on [Jellyfin](https://jellyfin.org/), [Consumet](https://github.com/consumet/consumet.ts), [One Pace](https://onepace.net/), [Re:Zero - The Perfect Run](https://rezeroperfect.run/), [AniList](https://anilist.co/), [TMDB](https://www.themoviedb.org/), [AniSkip](https://aniskip.com/), [Monochrome](https://monochrome.tf/), [LRCLIB](https://lrclib.net/), [ListenBrainz](https://listenbrainz.org/), and [Jellyseerr](https://github.com/Fallenbagel/jellyseerr). See [Credits & Legal Notice](docs/credits-and-legal.md) for full attribution and disclaimers.

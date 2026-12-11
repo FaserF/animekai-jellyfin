@@ -646,6 +646,90 @@
                         </div>
                     </div>
 
+                    <!-- Direct Streaming Channels, Lossless Music & OpenSubsonic -->
+                    <div class="verticalSection" style="margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 16px;">
+                        <h2 class="sectionTitle">Direct Streaming Channels, Lossless Music &amp; OpenSubsonic</h2>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label><input id="chkEnableStreamingChannels" type="checkbox" is="emby-checkbox" /><span>Enable Direct Streaming Channels (Anime, Movies &amp; TV, Music)</span></label>
+                            <div class="fieldDescription checkboxFieldDescription">Zero-download on-demand streaming via StreamRelay, AniList, TMDB, Monochrome FLAC &amp; OpenSubsonic (default: off).</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStreamingAllowedUserIds">Allowed Jellyfin User IDs (comma-separated GUIDs)</label>
+                            <input id="txtStreamingAllowedUserIds" type="text" is="emby-input" placeholder="e.g. a1b2c3d4..." />
+                            <div class="fieldDescription">Only listed users can see and play Direct Streaming Channels, Online Search, Playlist Import, and OpenSubsonic.</div>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectStreamingNavMode">Channel Layout</label>
+                            <select id="selectStreamingNavMode" is="emby-select">
+                                <option value="Channels">Separate Channels (Anime, Movies &amp; TV, Music)</option>
+                                <option value="Hub">Single StreamHub Entry</option>
+                                <option value="Both">Both Separate Channels &amp; StreamHub Entry</option>
+                            </select>
+                        </div>
+                        <div class="checkboxContainer"><label><input id="chkEnableOnlineSearch" type="checkbox" is="emby-checkbox" /><span>Include Streamable Online Titles in Jellyfin Search</span></label></div>
+
+                        <h3 class="sectionTitle" style="margin-top: 16px;">Direct Anime Sources (AniList)</h3>
+                        <div class="checkboxContainer"><label><input id="chkEnableHiAnime" type="checkbox" is="emby-checkbox" /><span>HiAnime (MAL ID, Soft Subs)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableAnimeGg" type="checkbox" is="emby-checkbox" /><span>AnimeGG</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableAnimeHeaven" type="checkbox" is="emby-checkbox" /><span>AnimeHeaven</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkAnimeProviderFallback" type="checkbox" is="emby-checkbox" /><span>Auto-Fallback Across Enabled Anime Sources</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkPrepareNextEpisode" type="checkbox" is="emby-checkbox" /><span>Prepare Next Episode While Playing</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkHideAdultContent" type="checkbox" is="emby-checkbox" /><span>Hide Adult Content (18+)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkHideEcchiContent" type="checkbox" is="emby-checkbox" /><span>Hide Ecchi Content</span></label></div>
+
+                        <h3 class="sectionTitle" style="margin-top: 16px;">Direct Movies &amp; TV Sources (TMDB)</h3>
+                        <div class="checkboxContainer"><label><input id="chkEnableFilmChannel" type="checkbox" is="emby-checkbox" /><span>Enable Movies &amp; TV Direct Channel</span></label></div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtTmdbApiKey">TMDB API Key or Read Access Token</label>
+                            <input id="txtTmdbApiKey" type="password" is="emby-input" />
+                        </div>
+                        <div class="checkboxContainer"><label><input id="chkEnableFlixHq" type="checkbox" is="emby-checkbox" /><span>FlixHQ</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableAstra" type="checkbox" is="emby-checkbox" /><span>Astra</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableVidRift" type="checkbox" is="emby-checkbox" /><span>VidRift (up to 4K)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableVidly" type="checkbox" is="emby-checkbox" /><span>Vidly</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableVidBolt" type="checkbox" is="emby-checkbox" /><span>VidBolt</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableRive" type="checkbox" is="emby-checkbox" /><span>Rive</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnablePunkflix" type="checkbox" is="emby-checkbox" /><span>Punkflix</span></label></div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectFilmMaxHeight">Maximum Video Quality</label>
+                            <select id="selectFilmMaxHeight" is="emby-select">
+                                <option value="0">Unlimited (up to 4K)</option>
+                                <option value="1080">1080p</option>
+                                <option value="720">720p</option>
+                            </select>
+                        </div>
+                        <div class="checkboxContainer"><label><input id="chkFilmPreferH264" type="checkbox" is="emby-checkbox" /><span>Prefer H.264 First (Avoids Transcoding)</span></label></div>
+
+                        <h3 class="sectionTitle" style="margin-top: 16px;">Lossless Music, Playlist Import &amp; OpenSubsonic</h3>
+                        <div class="checkboxContainer"><label><input id="chkEnableMusicChannel" type="checkbox" is="emby-checkbox" /><span>Enable Lossless Music Channel</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableMonochrome" type="checkbox" is="emby-checkbox" /><span>Monochrome FLAC (CD &amp; 24-bit Lossless)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableDeezer" type="checkbox" is="emby-checkbox" /><span>Deezer Catalog Fallback &amp; Charts</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkMusicPrefetch" type="checkbox" is="emby-checkbox" /><span>Prefetch Next Song Into Cache</span></label></div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="numMusicCacheMb">On-Disk Song Cache Limit (MB, 0 = off)</label>
+                            <input id="numMusicCacheMb" type="number" is="emby-input" value="4096" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtMusicLibraryFolder">Save Starred Albums FLAC Folder (optional)</label>
+                            <input id="txtMusicLibraryFolder" type="text" is="emby-input" placeholder="/data/music" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtLastFmApiKey">Last.fm API Key (optional, for similar artists)</label>
+                            <input id="txtLastFmApiKey" type="password" is="emby-input" />
+                        </div>
+                        <div class="checkboxContainer"><label><input id="chkEnablePlaylistImport" type="checkbox" is="emby-checkbox" /><span>Enable Playlist Import (/StreamHub/Import)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkImportSpotifyLinks" type="checkbox" is="emby-checkbox" /><span>Allow Spotify Playlist/Album Links</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkEnableSubsonic" type="checkbox" is="emby-checkbox" /><span>Enable OpenSubsonic API (/StreamHub/rest)</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkSubsonicPreferLossless" type="checkbox" is="emby-checkbox" /><span>Prefer Lossless FLAC for Subsonic Clients</span></label></div>
+
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+                            <button id="btnWarmCatalogCache" type="button" is="emby-button" class="raised"><span>Warm Catalog Cache</span></button>
+                            <button id="btnClearCatalogCache" type="button" is="emby-button" class="raised"><span>Clear Catalog Cache</span></button>
+                            <button id="btnClearSearchHistory" type="button" is="emby-button" class="raised"><span>Clear Search History</span></button>
+                        </div>
+                        <div id="streamingActionStatus" class="fieldDescription" style="margin-top:8px;"></div>
+                    </div>
+
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
@@ -992,6 +1076,42 @@
                     page.querySelector("#chkEnableOnDemandDownload").checked = config.EnableOnDemandDownload === true;
                     page.querySelector("#txtOnDemandDownloadPath").value = config.OnDemandDownloadPath || "";
 
+                    // Direct Streaming Channels, Lossless Music & OpenSubsonic
+                    var st = config.Streaming || {};
+                    page.querySelector("#chkEnableStreamingChannels").checked = st.EnableStreamingChannels === true;
+                    page.querySelector("#txtStreamingAllowedUserIds").value = (st.AllowedUserIds || []).join(", ");
+                    page.querySelector("#selectStreamingNavMode").value = st.StreamingNavigationMode || "Channels";
+                    page.querySelector("#chkEnableOnlineSearch").checked = st.EnableOnlineSearch !== false;
+                    page.querySelector("#chkEnableHiAnime").checked = st.EnableHiAnime === true;
+                    page.querySelector("#chkEnableAnimeGg").checked = st.EnableAnimeGg === true;
+                    page.querySelector("#chkEnableAnimeHeaven").checked = st.EnableAnimeHeaven === true;
+                    page.querySelector("#chkAnimeProviderFallback").checked = st.AnimeProviderFallback !== false;
+                    page.querySelector("#chkPrepareNextEpisode").checked = st.PrepareNextEpisode !== false;
+                    page.querySelector("#chkHideAdultContent").checked = st.HideAdultContent !== false;
+                    page.querySelector("#chkHideEcchiContent").checked = st.HideEcchiContent !== false;
+                    page.querySelector("#chkEnableFilmChannel").checked = st.EnableFilmChannel === true;
+                    page.querySelector("#txtTmdbApiKey").value = st.TmdbApiKey || "";
+                    page.querySelector("#chkEnableFlixHq").checked = st.EnableFlixHq === true;
+                    page.querySelector("#chkEnableAstra").checked = st.EnableAstra === true;
+                    page.querySelector("#chkEnableVidRift").checked = st.EnableVidRift === true;
+                    page.querySelector("#chkEnableVidly").checked = st.EnableVidly === true;
+                    page.querySelector("#chkEnableVidBolt").checked = st.EnableVidBolt === true;
+                    page.querySelector("#chkEnableRive").checked = st.EnableRive === true;
+                    page.querySelector("#chkEnablePunkflix").checked = st.EnablePunkflix === true;
+                    page.querySelector("#selectFilmMaxHeight").value = String(st.FilmMaxHeight || 0);
+                    page.querySelector("#chkFilmPreferH264").checked = st.FilmPreferH264 !== false;
+                    page.querySelector("#chkEnableMusicChannel").checked = st.EnableMusicChannel === true;
+                    page.querySelector("#chkEnableMonochrome").checked = st.EnableMonochrome === true;
+                    page.querySelector("#chkEnableDeezer").checked = st.EnableDeezer === true;
+                    page.querySelector("#chkMusicPrefetch").checked = st.MusicPrefetch !== false;
+                    page.querySelector("#numMusicCacheMb").value = st.MusicCacheMb !== undefined ? st.MusicCacheMb : 4096;
+                    page.querySelector("#txtMusicLibraryFolder").value = st.MusicLibraryFolder || "";
+                    page.querySelector("#txtLastFmApiKey").value = st.LastFmApiKey || "";
+                    page.querySelector("#chkEnablePlaylistImport").checked = st.EnablePlaylistImport === true;
+                    page.querySelector("#chkImportSpotifyLinks").checked = st.ImportSpotifyLinks === true;
+                    page.querySelector("#chkEnableSubsonic").checked = st.EnableSubsonic === true;
+                    page.querySelector("#chkSubsonicPreferLossless").checked = st.SubsonicPreferLossless !== false;
+
                     // AI Recommendations (OmniRoute)
                     page.querySelector("#chkEnableAiRecommendations").checked = config.EnableAiRecommendations !== false;
                     page.querySelector("#chkRecIncludeTrendingContext").checked = config.RecommendationIncludeTrendingContext !== false;
@@ -1271,6 +1391,43 @@
                         config.SimklClientId = page.querySelector("#txtSimklClientId").value.trim();
                         config.EnableOnDemandDownload = page.querySelector("#chkEnableOnDemandDownload").checked;
                         config.OnDemandDownloadPath = page.querySelector("#txtOnDemandDownloadPath").value.trim();
+
+                        // Direct Streaming Channels, Lossless Music & OpenSubsonic
+                        config.Streaming = config.Streaming || {};
+                        config.Streaming.EnableStreamingChannels = page.querySelector("#chkEnableStreamingChannels").checked;
+                        config.Streaming.AllowedUserIds = page.querySelector("#txtStreamingAllowedUserIds").value.split(",").map(function(x) { return x.trim(); }).filter(Boolean);
+                        config.Streaming.StreamingNavigationMode = page.querySelector("#selectStreamingNavMode").value || "Channels";
+                        config.Streaming.EnableOnlineSearch = page.querySelector("#chkEnableOnlineSearch").checked;
+                        config.Streaming.EnableHiAnime = page.querySelector("#chkEnableHiAnime").checked;
+                        config.Streaming.EnableAnimeGg = page.querySelector("#chkEnableAnimeGg").checked;
+                        config.Streaming.EnableAnimeHeaven = page.querySelector("#chkEnableAnimeHeaven").checked;
+                        config.Streaming.AnimeProviderFallback = page.querySelector("#chkAnimeProviderFallback").checked;
+                        config.Streaming.PrepareNextEpisode = page.querySelector("#chkPrepareNextEpisode").checked;
+                        config.Streaming.HideAdultContent = page.querySelector("#chkHideAdultContent").checked;
+                        config.Streaming.HideEcchiContent = page.querySelector("#chkHideEcchiContent").checked;
+                        config.Streaming.EnableFilmChannel = page.querySelector("#chkEnableFilmChannel").checked;
+                        config.Streaming.TmdbApiKey = page.querySelector("#txtTmdbApiKey").value.trim();
+                        config.Streaming.EnableFlixHq = page.querySelector("#chkEnableFlixHq").checked;
+                        config.Streaming.EnableAstra = page.querySelector("#chkEnableAstra").checked;
+                        config.Streaming.EnableVidRift = page.querySelector("#chkEnableVidRift").checked;
+                        config.Streaming.EnableVidly = page.querySelector("#chkEnableVidly").checked;
+                        config.Streaming.EnableVidBolt = page.querySelector("#chkEnableVidBolt").checked;
+                        config.Streaming.EnableRive = page.querySelector("#chkEnableRive").checked;
+                        config.Streaming.EnablePunkflix = page.querySelector("#chkEnablePunkflix").checked;
+                        config.Streaming.FilmMaxHeight = parseInt(page.querySelector("#selectFilmMaxHeight").value, 10) || 0;
+                        config.Streaming.FilmPreferH264 = page.querySelector("#chkFilmPreferH264").checked;
+                        config.Streaming.EnableMusicChannel = page.querySelector("#chkEnableMusicChannel").checked;
+                        config.Streaming.EnableMonochrome = page.querySelector("#chkEnableMonochrome").checked;
+                        config.Streaming.EnableDeezer = page.querySelector("#chkEnableDeezer").checked;
+                        config.Streaming.MusicPrefetch = page.querySelector("#chkMusicPrefetch").checked;
+                        var mCache = parseInt(page.querySelector("#numMusicCacheMb").value, 10);
+                        config.Streaming.MusicCacheMb = isNaN(mCache) ? 4096 : mCache;
+                        config.Streaming.MusicLibraryFolder = page.querySelector("#txtMusicLibraryFolder").value.trim();
+                        config.Streaming.LastFmApiKey = page.querySelector("#txtLastFmApiKey").value.trim();
+                        config.Streaming.EnablePlaylistImport = page.querySelector("#chkEnablePlaylistImport").checked;
+                        config.Streaming.ImportSpotifyLinks = page.querySelector("#chkImportSpotifyLinks").checked;
+                        config.Streaming.EnableSubsonic = page.querySelector("#chkEnableSubsonic").checked;
+                        config.Streaming.SubsonicPreferLossless = page.querySelector("#chkSubsonicPreferLossless").checked;
 
                         // AI Recommendations (OmniRoute)
                         config.EnableAiRecommendations = page.querySelector("#chkEnableAiRecommendations").checked;
@@ -1584,6 +1741,25 @@
                         Dashboard.hideLoadingMsg();
                         page.querySelector("#recStatusText").innerText = "Failed: " + ((err && err.message) || "Check OmniRoute config");
                     });
+                });
+
+                function runStreamingAction(method, endpoint, label) {
+                    var statusEl = page.querySelector("#streamingActionStatus");
+                    statusEl.innerText = label + "...";
+                    ApiClient.ajax({ type: method, url: ApiClient.getUrl(endpoint) }).then(function () {
+                        statusEl.innerText = label + " completed.";
+                    }).catch(function (err) {
+                        statusEl.innerText = label + " failed: " + ((err && err.message) || "error");
+                    });
+                }
+                page.querySelector("#btnWarmCatalogCache").addEventListener("click", function () {
+                    runStreamingAction("POST", "StreamHub/Cache/Warm", "Catalog cache warm-up");
+                });
+                page.querySelector("#btnClearCatalogCache").addEventListener("click", function () {
+                    runStreamingAction("POST", "StreamHub/Cache/Clear", "Catalog cache clear");
+                });
+                page.querySelector("#btnClearSearchHistory").addEventListener("click", function () {
+                    runStreamingAction("POST", "StreamHub/SearchResults/Clear", "Search history clear");
                 });
             });
         </script>
