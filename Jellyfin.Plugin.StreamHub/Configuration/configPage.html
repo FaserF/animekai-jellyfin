@@ -770,6 +770,7 @@
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubject">Email Subject Template</label><input id="txtNewsletterEmailSubject" type="text" is="emby-input" placeholder="{{Title}} · {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubtitle">Email Subtitle Template</label><input id="txtNewsletterEmailSubtitle" type="text" is="emby-input" placeholder="New additions from {{PeriodStart}} to {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCtaLabel">CTA Button Label</label><input id="txtNewsletterCtaLabel" type="text" is="emby-input" placeholder="Discover now" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSeerrUrl">Public Seerr / Jellyseerr URL (optional — adds request link in footer)</label><input id="txtNewsletterSeerrUrl" type="url" is="emby-input" placeholder="https://watch.example.com" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailFooterText">Footer Text Template</label><input id="txtNewsletterEmailFooterText" type="text" is="emby-input" placeholder="Automated Media Newsletter" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCustomHtmlTemplate">Custom Full HTML Template (optional — leave empty for built-in modern layout)</label><textarea id="txtNewsletterCustomHtmlTemplate" is="emby-textarea" rows="4" class="emby-input" style="width:100%;font-family:monospace;"></textarea></div>
                         <div class="fieldDescription" style="background:rgba(255,255,255,0.05);padding:10px;border-radius:6px;margin-top:8px;line-height:1.5;">
@@ -1235,6 +1236,7 @@
                     page.querySelector("#txtNewsletterEmailSubject").value = config.NewsletterEmailSubject || "{{Title}} · {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterEmailSubtitle").value = config.NewsletterEmailSubtitle || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterCtaLabel").value = config.NewsletterCtaLabel || "Discover now";
+                    page.querySelector("#txtNewsletterSeerrUrl").value = config.NewsletterSeerrUrl || "";
                     page.querySelector("#txtNewsletterEmailFooterText").value = config.NewsletterEmailFooterText || "Automated Media Newsletter";
                     page.querySelector("#txtNewsletterCustomHtmlTemplate").value = config.NewsletterCustomHtmlTemplate || "";
 
@@ -1578,6 +1580,7 @@
                         config.NewsletterEmailSubject = page.querySelector("#txtNewsletterEmailSubject").value.trim() || "{{Title}} · {{PeriodEnd}}";
                         config.NewsletterEmailSubtitle = page.querySelector("#txtNewsletterEmailSubtitle").value.trim() || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                         config.NewsletterCtaLabel = page.querySelector("#txtNewsletterCtaLabel").value.trim() || "Discover now";
+                        config.NewsletterSeerrUrl = page.querySelector("#txtNewsletterSeerrUrl").value.trim();
                         config.NewsletterEmailFooterText = page.querySelector("#txtNewsletterEmailFooterText").value.trim() || "Automated Media Newsletter";
                         config.NewsletterCustomHtmlTemplate = page.querySelector("#txtNewsletterCustomHtmlTemplate").value;
 

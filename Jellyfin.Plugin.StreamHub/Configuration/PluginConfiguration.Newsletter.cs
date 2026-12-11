@@ -140,6 +140,11 @@ public partial class PluginConfiguration
     public string NewsletterEmailFooterText { get; set; } = "Automated Media Newsletter";
 
     /// <summary>
+    /// Gets or sets the optional public Seerr / Jellyseerr URL shown in the newsletter footer.
+    /// </summary>
+    public string NewsletterSeerrUrl { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets an optional full custom HTML template overriding the built-in modern layout.
     /// </summary>
     public string NewsletterCustomHtmlTemplate { get; set; } = string.Empty;

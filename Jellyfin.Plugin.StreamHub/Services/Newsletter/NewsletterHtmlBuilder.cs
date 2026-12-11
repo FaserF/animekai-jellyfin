@@ -157,15 +157,15 @@ internal static class NewsletterHtmlBuilder
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr>
       <td width="50%" style="padding:8px;vertical-align:top;">
-        <div style="background:#1e293b;border-radius:8px;padding:12px;text-align:center;">
-          <div style="font-size:22px;font-weight:bold;color:#38bdf8;">{movies.Count} neue Filme</div>
-          <div style="font-size:12px;color:#9ca3af;margin-top:4px;">Jellyfin: {movieJellyfinCount} · Emby: {movieEmbyCount}</div>
+        <div class="jf-item" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;text-align:center;">
+          <div style="font-size:22px;font-weight:bold;color:#00a4dc;">{movies.Count} neue Filme</div>
+          <div class="jf-muted" style="font-size:12px;color:#64748b;margin-top:4px;">Jellyfin: {movieJellyfinCount} · Emby: {movieEmbyCount}</div>
         </div>
       </td>
       <td width="50%" style="padding:8px;vertical-align:top;">
-        <div style="background:#1e293b;border-radius:8px;padding:12px;text-align:center;">
-          <div style="font-size:22px;font-weight:bold;color:#34d399;">{series.Count} neue Serien</div>
-          <div style="font-size:12px;color:#9ca3af;margin-top:4px;">Jellyfin: {seriesJellyfinCount} · Emby: {seriesEmbyCount}</div>
+        <div class="jf-item" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;text-align:center;">
+          <div style="font-size:22px;font-weight:bold;color:#aa5cc3;">{series.Count} neue Serien</div>
+          <div class="jf-muted" style="font-size:12px;color:#64748b;margin-top:4px;">Jellyfin: {seriesJellyfinCount} · Emby: {seriesEmbyCount}</div>
         </div>
       </td>
     </tr>
@@ -177,10 +177,23 @@ internal static class NewsletterHtmlBuilder
         sb.Append(seriesSectionSb);
 
         var safeUrl = !string.IsNullOrWhiteSpace(jellyfinUrl) ? WebUtility.HtmlEncode(jellyfinUrl.TrimEnd('/')) : "#";
+        var seerrRaw = !string.IsNullOrWhiteSpace(config?.NewsletterSeerrUrl)
+            ? config!.NewsletterSeerrUrl.Trim()
+            : (!string.IsNullOrWhiteSpace(config?.SeerrUrl) && config!.SeerrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? config.SeerrUrl.Trim()
+                : string.Empty);
+        var seerrHtml = !string.IsNullOrWhiteSpace(seerrRaw)
+            ? $"<p class=\"jf-text\" style=\"margin:16px 0 0;font-size:13px;color:#334155;\">Fehlt dir ein Film oder eine Serie? <a href=\"{WebUtility.HtmlEncode(seerrRaw.TrimEnd('/'))}\" style=\"color:#00a4dc;font-weight:bold;text-decoration:none;\">Jetzt über Seerr wünschen →</a></p>"
+            : string.Empty;
+        var footerLine = !string.IsNullOrWhiteSpace(resolvedFooter)
+            ? $"<p class=\"jf-muted\" style=\"margin:14px 0 0;font-size:11px;color:#64748b;\">{WebUtility.HtmlEncode(resolvedFooter)}</p>"
+            : string.Empty;
+
         sb.Append($"""
-<tr><td style="padding:20px 24px;text-align:center;border-top:1px solid #1f2937;background:#0f172a;">
-  <a href="{safeUrl}" style="display:inline-block;padding:12px 24px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;">{WebUtility.HtmlEncode(ctaText)}</a>
-  <p style="margin:12px 0 0;font-size:11px;color:#6b7280;">{WebUtility.HtmlEncode(resolvedFooter)}</p>
+<tr><td class="jf-item" style="padding:22px 24px;text-align:center;border-top:1px solid #e2e8f0;background-color:#f8fafc;">
+  <a href="{safeUrl}" style="display:inline-block;padding:12px 26px;background:linear-gradient(135deg,#aa5cc3,#00a4dc);color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;">{WebUtility.HtmlEncode(ctaText)}</a>
+  {seerrHtml}
+  {footerLine}
 </td></tr>
 </table>
 </td></tr>
