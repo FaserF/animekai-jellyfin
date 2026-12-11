@@ -88,14 +88,14 @@ public class SeerrAndAniSkipTests
     }
 
     [Fact]
-    public async Task AnimeRequestService_SubmitRequestAsync_ShouldFulfillAndTrackRequest()
+    public async Task StreamRequestService_SubmitRequestAsync_ShouldFulfillAndTrackRequest()
     {
         var mockSync = new Mock<IAnimeSyncService>();
         mockSync.Setup(s => s.SyncAllAsync("onepace", It.IsAny<CancellationToken>(), null))
             .ReturnsAsync(new OverallSyncResult(true, 478, new List<ProviderSyncResult>(), "OK"));
 
         var seerr = new SeerrBridgeService(new HttpClient(new DelegatingHandlerStub(_ => new HttpResponseMessage(HttpStatusCode.OK))), NullLogger<SeerrBridgeService>.Instance);
-        var reqSvc = new AnimeRequestService(mockSync.Object, seerr, NullLogger<AnimeRequestService>.Instance);
+        var reqSvc = new StreamRequestService(mockSync.Object, seerr, NullLogger<StreamRequestService>.Instance);
 
         var rec = await reqSvc.SubmitRequestAsync("One Piece", null, 37854, "fabian", TestContext.Current.CancellationToken);
         rec.Status.Should().Be("Syncing");

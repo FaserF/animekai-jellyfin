@@ -128,7 +128,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             client.DefaultRequestHeaders.Add("User-Agent", "Jellyfin.Plugin.StreamHub/1.2");
         });
         serviceCollection.AddSingleton<AnimeDownloadEmulationService>();
-        serviceCollection.AddSingleton<AnimeRequestService>();
+        serviceCollection.AddSingleton<StreamRequestService>();
         serviceCollection.AddHttpClient<AnimeRcloneMigrationService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(60);

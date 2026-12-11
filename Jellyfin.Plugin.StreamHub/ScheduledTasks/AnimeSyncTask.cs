@@ -18,7 +18,7 @@ public class AnimeSyncTask : IScheduledTask
     private readonly IAnimeSyncService _syncService;
     private readonly ILogger<AnimeSyncTask> _logger;
     private readonly AiRecommendationService? _recommendationService;
-    private readonly AnimeRequestService? _requestService;
+    private readonly StreamRequestService? _requestService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AnimeSyncTask"/> class.
@@ -27,7 +27,7 @@ public class AnimeSyncTask : IScheduledTask
         IAnimeSyncService syncService,
         ILogger<AnimeSyncTask> logger,
         AiRecommendationService? recommendationService = null,
-        AnimeRequestService? requestService = null)
+        StreamRequestService? requestService = null)
     {
         _syncService = syncService;
         _logger = logger;

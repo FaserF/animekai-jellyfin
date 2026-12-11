@@ -138,11 +138,11 @@ public class StreamHubSeerrAndMediathekE2ETests
     }
 
     [Fact]
-    public void AnimeRequestService_RememberUpcomingRequest_ShouldQueuePendingRelease()
+    public void StreamRequestService_RememberUpcomingRequest_ShouldQueuePendingRelease()
     {
         var syncMock = new Mock<IAnimeSyncService>();
         var seerr = new SeerrBridgeService(new HttpClient(), NullLogger<SeerrBridgeService>.Instance);
-        var reqService = new AnimeRequestService(syncMock.Object, seerr, NullLogger<AnimeRequestService>.Instance);
+        var reqService = new StreamRequestService(syncMock.Object, seerr, NullLogger<StreamRequestService>.Instance);
 
         var rec = reqService.RememberUpcomingRequest("BLADE & BASTARD", 270000, "Seerr (Rescued)");
         rec.Status.Should().Be("PendingRelease");
