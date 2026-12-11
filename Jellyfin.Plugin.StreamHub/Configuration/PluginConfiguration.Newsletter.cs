@@ -95,6 +95,16 @@ public partial class PluginConfiguration
     public string NewsletterGraphSenderUpn { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets comma-separated title substrings to exclude from the newsletter.
+    /// </summary>
+    public string NewsletterExcludedTitles { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the highlight sorting mode ("rating_newest", "newest", "rating", "title").
+    /// </summary>
+    public string NewsletterHighlightSortMode { get; set; } = "rating_newest";
+
+    /// <summary>
     /// Gets or sets comma-separated genres or tags excluded from the newsletter.
     /// </summary>
     public string NewsletterExcludedGenres { get; set; } = "Anime";

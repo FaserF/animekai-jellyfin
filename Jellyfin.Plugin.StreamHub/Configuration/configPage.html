@@ -768,6 +768,8 @@
                         <h3>Email Template &amp; Reusable Variables</h3>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailTitle">Email Title</label><input id="txtNewsletterEmailTitle" type="text" is="emby-input" placeholder="Media Highlights" /></div>
                         <div class="selectContainer"><label class="selectLabel" for="selectNewsletterLanguage">Newsletter Language</label><select is="emby-select" id="selectNewsletterLanguage" class="emby-select-withcolor emby-select"><option value="en">English (Default)</option><option value="de">Deutsch</option></select></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterExcludedTitles">Excluded Titles (CSV, case-insensitive substring)</label><input id="txtNewsletterExcludedTitles" type="text" is="emby-input" placeholder="Title 1, Title 2" /></div>
+                        <div class="selectContainer"><label class="selectLabel" for="selectNewsletterHighlightSortMode">Highlight Sorting &amp; Weighting</label><select is="emby-select" id="selectNewsletterHighlightSortMode" class="emby-select-withcolor emby-select"><option value="rating_newest">Best Rated + Newest (Default)</option><option value="newest">Newest First</option><option value="rating">Highest Rated First</option><option value="title">Alphabetical (Title)</option></select></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubject">Email Subject Template</label><input id="txtNewsletterEmailSubject" type="text" is="emby-input" placeholder="{{Title}} · {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubtitle">Email Subtitle Template</label><input id="txtNewsletterEmailSubtitle" type="text" is="emby-input" placeholder="New additions from {{PeriodStart}} to {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCtaLabel">CTA Button Label</label><input id="txtNewsletterCtaLabel" type="text" is="emby-input" placeholder="Discover now" /></div>
@@ -1235,6 +1237,8 @@
                     page.querySelector("#txtNewsletterGraphSenderUpn").value = config.NewsletterGraphSenderUpn || "";
                     page.querySelector("#txtNewsletterEmailTitle").value = config.NewsletterEmailTitle || "Media Highlights";
                     page.querySelector("#selectNewsletterLanguage").value = config.NewsletterLanguage || "en";
+                    page.querySelector("#txtNewsletterExcludedTitles").value = config.NewsletterExcludedTitles || "";
+                    page.querySelector("#selectNewsletterHighlightSortMode").value = config.NewsletterHighlightSortMode || "rating_newest";
                     page.querySelector("#txtNewsletterEmailSubject").value = config.NewsletterEmailSubject || "{{Title}} · {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterEmailSubtitle").value = config.NewsletterEmailSubtitle || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterCtaLabel").value = config.NewsletterCtaLabel || "Discover now";
@@ -1580,6 +1584,8 @@
                         config.NewsletterGraphSenderUpn = page.querySelector("#txtNewsletterGraphSenderUpn").value.trim();
                         config.NewsletterEmailTitle = page.querySelector("#txtNewsletterEmailTitle").value.trim() || "Media Highlights";
                         config.NewsletterLanguage = page.querySelector("#selectNewsletterLanguage").value || "en";
+                        config.NewsletterExcludedTitles = page.querySelector("#txtNewsletterExcludedTitles").value.trim();
+                        config.NewsletterHighlightSortMode = page.querySelector("#selectNewsletterHighlightSortMode").value || "rating_newest";
                         config.NewsletterEmailSubject = page.querySelector("#txtNewsletterEmailSubject").value.trim() || "{{Title}} · {{PeriodEnd}}";
                         config.NewsletterEmailSubtitle = page.querySelector("#txtNewsletterEmailSubtitle").value.trim() || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                         config.NewsletterCtaLabel = page.querySelector("#txtNewsletterCtaLabel").value.trim() || "Discover now";

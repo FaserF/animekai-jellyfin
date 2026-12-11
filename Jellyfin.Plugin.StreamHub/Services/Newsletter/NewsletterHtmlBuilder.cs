@@ -59,8 +59,9 @@ internal static class NewsletterHtmlBuilder
         var seriesEmbyCount = series.Count(s => string.Equals(s.Source, "Emby", StringComparison.OrdinalIgnoreCase));
 
         var groupedMovies = GroupMovieFranchises(movies);
-        var movieHighlights = SelectHighlights(groupedMovies, maxItems);
-        var seriesHighlights = SelectHighlights(series, maxItems);
+        var sortMode = config?.NewsletterHighlightSortMode ?? "rating_newest";
+        var movieHighlights = SelectHighlights(groupedMovies, maxItems, sortMode);
+        var seriesHighlights = SelectHighlights(series, maxItems, sortMode);
 
         var remainingMovies = Math.Max(0, groupedMovies.Count - movieHighlights.Count);
         var remainingSeries = Math.Max(0, series.Count - seriesHighlights.Count);
@@ -193,7 +194,7 @@ internal static class NewsletterHtmlBuilder
                 ? config.SeerrUrl.Trim()
                 : string.Empty);
         var seerrPrompt = isDe ? "Fehlt dir ein Film oder eine Serie?" : "Missing a movie or series?";
-        var seerrLinkLabel = isDe ? "Jetzt über Seerr wünschen →" : "Request it on Seerr →";
+        var seerrLinkLabel = isDe ? "Jetzt über Seerr beantragen →" : "Request it on Seerr →";
         var seerrHtml = !string.IsNullOrWhiteSpace(seerrRaw)
             ? $"<p class=\"jf-text\" style=\"margin:16px 0 0;font-size:13px;color:#334155;\">{seerrPrompt} <a href=\"{WebUtility.HtmlEncode(seerrRaw.TrimEnd('/'))}\" style=\"color:#00a4dc;font-weight:bold;text-decoration:none;\">{seerrLinkLabel}</a></p>"
             : string.Empty;
@@ -341,22 +342,18 @@ internal static class NewsletterHtmlBuilder
         return result;
     }
 
-    internal static IReadOnlyList<NewsletterEntry> SelectHighlights(IReadOnlyList<NewsletterEntry> items, int maxItems)
+    internal static IReadOnlyList<NewsletterEntry> SelectHighlights(IReadOnlyList<NewsletterEntry> items, int maxItems, string sortMode = "rating_newest")
     {
-        if (items.Count <= maxItems)
+        IEnumerable<NewsletterEntry> ordered = sortMode.ToLowerInvariant() switch
         {
-            return items
-                .OrderByDescending(x => x.AddedUtc)
-                .ThenByDescending(x => x.Rating ?? 0)
-                .ToList();
-        }
-
-        return items
-            .OrderByDescending(x => x.Rating ?? 0)
-            .ThenByDescending(x => x.ProductionYear ?? 0)
-            .ThenByDescending(x => x.AddedUtc)
-            .Take(maxItems)
-            .ToList();
+            "newest" => items.OrderByDescending(x => x.AddedUtc).ThenByDescending(x => x.ProductionYear ?? 0),
+            "rating" => items.OrderByDescending(x => x.Rating ?? 0).ThenByDescending(x => x.AddedUtc),
+            "title" => items.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase),
+            _ => items.Count <= maxItems
+                ? items.OrderByDescending(x => x.AddedUtc).ThenByDescending(x => x.Rating ?? 0)
+                : items.OrderByDescending(x => x.Rating ?? 0).ThenByDescending(x => x.ProductionYear ?? 0).ThenByDescending(x => x.AddedUtc)
+        };
+        return ordered.Take(maxItems).ToList();
     }
 
     private static void AppendSection(StringBuilder sb, string heading, IReadOnlyList<NewsletterEntry> items, int remainingCount, bool showSourceBadge, bool isDe)

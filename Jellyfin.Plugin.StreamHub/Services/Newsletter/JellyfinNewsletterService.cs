@@ -308,6 +308,12 @@ public sealed class JellyfinNewsletterService
         IReadOnlyList<string> excludedGenres)
     {
         var path = item.Path ?? string.Empty;
+        var title = item.Name ?? string.Empty;
+        var excludedTitles = SplitCsv(config.NewsletterExcludedTitles);
+        if (excludedTitles.Any(t => title.Contains(t, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
         if (config.NewsletterExcludeYouTube &&
             (path.Contains("youtube", StringComparison.OrdinalIgnoreCase) ||
              folderName.Contains("YouTube", StringComparison.OrdinalIgnoreCase)))
