@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.StreamHub.Configuration;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Configuration;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Downloading.Models;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Integration;
+using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Library;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Subscriptions;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -29,6 +31,8 @@ public class MediathekStreamProvider : IAnimeStreamProvider
     private readonly ISubscriptionProcessor _subscriptionProcessor;
     private readonly IMediathekViewApiClient _apiClient;
     private readonly IConfigurationProvider _configurationProvider;
+    private readonly IMissingEpisodeService? _missingEpisodeService;
+    private readonly ISeerrNotificationService? _seerrNotification;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MediathekStreamProvider"/> class.
@@ -37,12 +41,16 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         ILogger<MediathekStreamProvider> logger,
         ISubscriptionProcessor subscriptionProcessor,
         IMediathekViewApiClient apiClient,
-        IConfigurationProvider configurationProvider)
+        IConfigurationProvider configurationProvider,
+        IMissingEpisodeService? missingEpisodeService = null,
+        ISeerrNotificationService? seerrNotification = null)
     {
         _logger = logger;
         _subscriptionProcessor = subscriptionProcessor;
         _apiClient = apiClient;
         _configurationProvider = configurationProvider;
+        _missingEpisodeService = missingEpisodeService;
+        _seerrNotification = seerrNotification;
     }
 
     /// <inheritdoc />
@@ -98,6 +106,16 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         if (mediathekConfig.EnableMediathekTrending)
         {
             totalQueued += await SyncTrendingStreamsAsync(mediathekConfig, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_missingEpisodeService != null && mediathekConfig.MissingEpisodes.EnableMissingEpisodesSync)
+        {
+            totalQueued += await _missingEpisodeService.SyncMissingEpisodesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_seerrNotification != null && mediathekConfig.EnableMediathekSeerrBridge && totalQueued > 0)
+        {
+            await _seerrNotification.TriggerRecentlyAddedScanAsync(cancellationToken).ConfigureAwait(false);
         }
 
         progress?.Report(100.0);

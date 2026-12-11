@@ -1058,9 +1058,9 @@
                     page.querySelector("#chkMediathekHomeSections").checked = med.EnableMediathekHomeSections === true;
                     page.querySelector("#chkMediathekSeerr").checked = med.EnableMediathekSeerrBridge === true;
                     page.querySelector("#chkMediathekNewznab").checked = med.EnableMediathekNewznab === true;
-                    page.querySelector("#chkMediathekMissingEpisodes").checked = !!(med.MissingEpisodes && med.MissingEpisodes.Enabled);
-                    page.querySelector("#chkMediathekVirtualLibrary").checked = !!(med.VirtualLibrary && med.VirtualLibrary.Enabled);
-                    page.querySelector("#chkMediathekMerging").checked = !!(med.Merging && med.Merging.Enabled);
+                    page.querySelector("#chkMediathekMissingEpisodes").checked = !!(med.MissingEpisodes && med.MissingEpisodes.EnableMissingEpisodesSync);
+                    page.querySelector("#chkMediathekVirtualLibrary").checked = !!(med.VirtualLibrary && med.VirtualLibrary.EnableVirtualLibrary);
+                    page.querySelector("#chkMediathekMerging").checked = !!(med.Merging && med.Merging.EnableInstanceMerging);
                     var subs = med.Subscriptions || [];
                     page.querySelector("#mediathekSubsSummary").innerText = "Active subscriptions: " + subs.length + (subs.length > 0 ? " (" + subs.map(function (s) { return s.Name; }).join(", ") + ")" : "");
                     toggleSection("chkEnableMediathek", "sectionMediathekSettings");
@@ -1318,11 +1318,11 @@
                         config.Mediathek.EnableMediathekSeerrBridge = page.querySelector("#chkMediathekSeerr").checked;
                         config.Mediathek.EnableMediathekNewznab = page.querySelector("#chkMediathekNewznab").checked;
                         config.Mediathek.MissingEpisodes = config.Mediathek.MissingEpisodes || {};
-                        config.Mediathek.MissingEpisodes.Enabled = page.querySelector("#chkMediathekMissingEpisodes").checked;
+                        config.Mediathek.MissingEpisodes.EnableMissingEpisodesSync = page.querySelector("#chkMediathekMissingEpisodes").checked;
                         config.Mediathek.VirtualLibrary = config.Mediathek.VirtualLibrary || {};
-                        config.Mediathek.VirtualLibrary.Enabled = page.querySelector("#chkMediathekVirtualLibrary").checked;
+                        config.Mediathek.VirtualLibrary.EnableVirtualLibrary = page.querySelector("#chkMediathekVirtualLibrary").checked;
                         config.Mediathek.Merging = config.Mediathek.Merging || {};
-                        config.Mediathek.Merging.Enabled = page.querySelector("#chkMediathekMerging").checked;
+                        config.Mediathek.Merging.EnableInstanceMerging = page.querySelector("#chkMediathekMerging").checked;
                         config.StorageBackend = page.querySelector("#selectStorageBackend").value || "Auto";
                         config.PostgresConnectionString = page.querySelector("#txtPostgresConnectionString").value.trim();
 

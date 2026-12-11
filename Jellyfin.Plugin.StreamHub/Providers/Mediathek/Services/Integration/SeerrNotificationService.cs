@@ -36,13 +36,15 @@ public class SeerrNotificationService : ISeerrNotificationService
     public async Task<bool> TriggerRecentlyAddedScanAsync(CancellationToken cancellationToken)
     {
         var config = _configurationProvider.ConfigurationOrNull;
-        if (config == null || !config.Federation.AutoTriggerSeerrScan)
+        var rootConfig = Jellyfin.Plugin.StreamHub.Plugin.Instance?.Configuration;
+        bool enabled = (config?.Federation.AutoTriggerSeerrScan ?? false) || (config?.EnableMediathekSeerrBridge ?? false);
+        if (!enabled)
         {
             return true;
         }
 
-        var baseUrl = config.Federation.SeerrUrl;
-        var apiKey = config.Federation.SeerrApiKey;
+        var baseUrl = !string.IsNullOrWhiteSpace(config?.Federation.SeerrUrl) ? config!.Federation.SeerrUrl : rootConfig?.SeerrUrl;
+        var apiKey = !string.IsNullOrWhiteSpace(config?.Federation.SeerrApiKey) ? config!.Federation.SeerrApiKey : rootConfig?.SeerrApiKey;
 
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey))
         {
