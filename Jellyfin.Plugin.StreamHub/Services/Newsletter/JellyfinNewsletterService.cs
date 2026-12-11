@@ -112,7 +112,8 @@ public sealed class JellyfinNewsletterService
         {
             IncludeItemTypes = new[] { BaseItemKind.Movie },
             Recursive = true,
-            IsVirtualItem = false
+            IsVirtualItem = false,
+            MinDateCreated = cutoffUtc
         }).OfType<Movie>();
 
         var result = new List<NewsletterEntry>();
@@ -148,39 +149,55 @@ public sealed class JellyfinNewsletterService
         IReadOnlyList<string> excludedGenres,
         string? jfUrl)
     {
-        var allSeries = _libraryManager.GetItemList(new InternalItemsQuery
+        var recentSeries = _libraryManager.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = new[] { BaseItemKind.Series },
             Recursive = true,
-            IsVirtualItem = false
+            IsVirtualItem = false,
+            MinDateCreated = cutoffUtc
         }).OfType<Series>();
 
-        var result = new List<NewsletterEntry>();
-        foreach (var show in allSeries)
+        var recentEpisodes = _libraryManager.GetItemList(new InternalItemsQuery
         {
-            if (IsExcluded(show, config, excludedLibraries, excludedPaths, excludedGenres))
+            IncludeItemTypes = new[] { BaseItemKind.Episode },
+            Recursive = true,
+            IsVirtualItem = false,
+            MinDateCreated = cutoffUtc
+        }).OfType<Episode>();
+
+        var seriesMap = new Dictionary<Guid, (Series Show, DateTime AddedUtc)>();
+        foreach (var show in recentSeries)
+        {
+            seriesMap[show.Id] = (show, show.DateCreated.ToUniversalTime());
+        }
+
+        foreach (var ep in recentEpisodes)
+        {
+            if (ep.SeriesId == Guid.Empty)
             {
                 continue;
             }
 
-            var added = show.DateCreated.ToUniversalTime();
-            var isNewSeries = added >= cutoffUtc;
-            if (!isNewSeries)
+            var epAdded = ep.DateCreated.ToUniversalTime();
+            if (seriesMap.TryGetValue(ep.SeriesId, out var existing))
             {
-                var recentEp = _libraryManager.GetItemList(new InternalItemsQuery
+                if (epAdded > existing.AddedUtc)
                 {
-                    AncestorIds = new[] { show.Id },
-                    IncludeItemTypes = new[] { BaseItemKind.Episode },
-                    Recursive = true,
-                    IsVirtualItem = false
-                }).OfType<Episode>().OrderByDescending(e => e.DateCreated).FirstOrDefault();
-
-                if (recentEp == null || recentEp.DateCreated.ToUniversalTime() < cutoffUtc)
-                {
-                    continue;
+                    seriesMap[ep.SeriesId] = (existing.Show, epAdded);
                 }
+            }
+            else if (_libraryManager.GetItemById(ep.SeriesId) is Series parentShow)
+            {
+                seriesMap[ep.SeriesId] = (parentShow, epAdded);
+            }
+        }
 
-                added = recentEp.DateCreated.ToUniversalTime();
+        var result = new List<NewsletterEntry>();
+        foreach (var (show, added) in seriesMap.Values)
+        {
+            if (added < cutoffUtc || IsExcluded(show, config, excludedLibraries, excludedPaths, excludedGenres))
+            {
+                continue;
             }
 
             result.Add(new NewsletterEntry(
