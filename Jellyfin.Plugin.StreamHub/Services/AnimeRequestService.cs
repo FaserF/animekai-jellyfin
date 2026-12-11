@@ -221,7 +221,7 @@ public class AnimeRequestService
 
     private async Task RescueFailedSeerrRequestsAsync(PluginConfiguration config, CancellationToken cancellationToken)
     {
-        if (!config.EnableSeerrBridge || string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey) || _httpClientFactory == null)
+        if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey) || _httpClientFactory == null)
         {
             return;
         }
