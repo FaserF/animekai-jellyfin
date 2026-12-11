@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Jellyfin.Plugin.StreamHub.Configuration;
 
 namespace Jellyfin.Plugin.StreamHub.Features.Streaming;
 
@@ -11,6 +12,28 @@ public sealed class SafeHttp : IDisposable
 {
     public const string UserAgent = "Mozilla/5.0 StreamHub/1.2";
     private readonly HttpClient client;
+    private readonly object proxyLock = new();
+    private HttpClient? proxyClient;
+    private string? activeProxyUrl;
+
+    private static readonly HashSet<string> DirectMetadataHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "graphql.anilist.co",
+        "api.themoviedb.org",
+        "api.jikan.moe",
+        "api.aniskip.com",
+        "api.ani.zip",
+        "lrclib.net",
+        "musicbrainz.org",
+        "api.listenbrainz.org",
+        "ws.audioscrobbler.com",
+        "api.deezer.com",
+        "e-cdns-images.dzcdn.net",
+        "cdn-images.dzcdn.net",
+        "api.spotify.com",
+        "127.0.0.1",
+        "localhost"
+    };
 
     private sealed record Interfaces(DateTime At, IPAddress[] Addresses);
     private static Interfaces own = new(DateTime.MinValue, []);
@@ -187,6 +210,60 @@ public sealed class SafeHttp : IDisposable
         }
     }
 
+    internal static bool ShouldUseVpnProxy(PluginConfiguration? config, Uri uri)
+    {
+        if (config is not { EnableVpn: true } ||
+            string.Equals(config.VpnMode, "Off", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(config.VpnProxyUrl) ||
+            !Uri.TryCreate(config.VpnProxyUrl.Trim(), UriKind.Absolute, out _))
+        {
+            return false;
+        }
+
+        if (string.Equals(config.VpnRouteScope, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var host = Host(uri);
+        return !DirectMetadataHosts.Contains(host);
+    }
+
+    private HttpClient SelectClient(Uri uri)
+    {
+        var config = Plugin.Instance?.Configuration;
+        if (!ShouldUseVpnProxy(config, uri) || config is null)
+        {
+            return client;
+        }
+
+        var rawProxy = config.VpnProxyUrl.Trim();
+        lock (proxyLock)
+        {
+            if (proxyClient is not null && string.Equals(activeProxyUrl, rawProxy, StringComparison.Ordinal))
+            {
+                return proxyClient;
+            }
+
+            proxyClient?.Dispose();
+            var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = true,
+                Proxy = new WebProxy(new Uri(rawProxy, UriKind.Absolute)),
+                AutomaticDecompression = DecompressionMethods.All,
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            };
+            var created = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+            created.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+            proxyClient = created;
+            activeProxyUrl = rawProxy;
+            return created;
+        }
+    }
+
     public async Task<HttpResponseMessage> OpenAsync(
         Uri uri,
         bool media,
@@ -251,7 +328,7 @@ public sealed class SafeHttp : IDisposable
                 request.Headers.Range = System.Net.Http.Headers.RangeHeaderValue.Parse(range);
             }
 
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var response = await SelectClient(uri).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
             {
                 var next = new Uri(uri, location);
@@ -367,5 +444,13 @@ public sealed class SafeHttp : IDisposable
         _ => null
     };
 
-    public void Dispose() => client.Dispose();
+    public void Dispose()
+    {
+        client.Dispose();
+        lock (proxyLock)
+        {
+            proxyClient?.Dispose();
+            proxyClient = null;
+        }
+    }
 }

@@ -21,6 +21,7 @@ public class VpnRoutingService
     private static readonly HashSet<string> UncertainProviders = new(StringComparer.OrdinalIgnoreCase)
     {
         "consumet", "hianime", "gogoanime", "zoro", "animepahe", "animekai",
+        "zoko", "animegg", "animeheaven", "vixsrc", "vidsrc", "monochrome",
         "movietv", "flixhq", "sflix", "himovies", "goku", "dramacool",
         "narutokai", "bleachkai", "rezero"
     };
@@ -28,8 +29,9 @@ public class VpnRoutingService
     private static readonly HashSet<string> SafeMetadataHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "graphql.anilist.co", "api.jikan.moe", "api.aniskip.com", "api.ani.zip",
-        "v3-cinemeta.strem.io", "consumet-proxy", "jellyseerr", "sonarr", "radarr",
-        "127.0.0.1", "localhost"
+        "api.themoviedb.org", "lrclib.net", "musicbrainz.org", "api.listenbrainz.org",
+        "api.deezer.com", "v3-cinemeta.strem.io", "consumet-proxy", "jellyseerr",
+        "sonarr", "radarr", "127.0.0.1", "localhost"
     };
 
     private static readonly Dictionary<string, string> PrivadoEndpoints = new(StringComparer.OrdinalIgnoreCase)
