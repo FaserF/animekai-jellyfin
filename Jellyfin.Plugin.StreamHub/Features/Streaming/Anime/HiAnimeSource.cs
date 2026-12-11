@@ -41,17 +41,23 @@ public sealed class HiAnimeSource(SafeHttp http) : IDirectAnimeSource
     }
 
     public async Task<IReadOnlyList<ResolvedVideo>> ResolveAsync(string episodeId, CancellationToken ct)
+        => await ResolveKindAsync(episodeId, "sub", requireEnglishSubtitles: true, ct);
+
+    public async Task<IReadOnlyList<ResolvedVideo>> ResolveDubAsync(string episodeId, CancellationToken ct)
+        => await ResolveKindAsync(episodeId, "dub", requireEnglishSubtitles: false, ct);
+
+    private async Task<IReadOnlyList<ResolvedVideo>> ResolveKindAsync(string episodeId, string kind, bool requireEnglishSubtitles, CancellationToken ct)
     {
         ValidateId(episodeId, episode: true);
         var (mal, number) = (episodeId[..episodeId.IndexOf('-')], episodeId[(episodeId.IndexOf('-') + 1)..]);
-        var html = await http.TextAsync(new Uri(Origin, $"stream/mal/{mal}/{number}/sub"), ct);
-        try { return ParseEmbed(html, key); }
+        var html = await http.TextAsync(new Uri(Origin, $"stream/mal/{mal}/{number}/{kind}"), ct);
+        try { return ParseEmbed(html, key, requireEnglishSubtitles); }
         catch (KeyChangedException) when (DateTime.UtcNow - keyChecked > TimeSpan.FromMinutes(10))
         {
             keyChecked = DateTime.UtcNow;
             if (ParseKey(await http.TextAsync(new Uri(Origin, "core/obfuscate.js"), ct)) is not { } current || current.SequenceEqual(key)) throw;
             key = current;
-            return ParseEmbed(html, key);
+            return ParseEmbed(html, key, requireEnglishSubtitles);
         }
     }
 
@@ -76,7 +82,7 @@ public sealed class HiAnimeSource(SafeHttp http) : IDirectAnimeSource
     // The player answers a title or episode it does not have with its own "Error 404" page, still HTTP 200.
     public static bool IsMissing(string html) => Regex.IsMatch(html, @"Error 404|couldn['’]t find anything to play", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
 
-    public static IReadOnlyList<ResolvedVideo> ParseEmbed(string html, byte[]? key = null)
+    public static IReadOnlyList<ResolvedVideo> ParseEmbed(string html, byte[]? key = null, bool requireEnglishSubtitles = true)
     {
         var blob = Regex.Match(html, "window\\.__P\\s*=\\s*\"([A-Za-z0-9+/=]{16,})\"", RegexOptions.None, TimeSpan.FromSeconds(2));
         if (!blob.Success)
@@ -102,7 +108,7 @@ public sealed class HiAnimeSource(SafeHttp http) : IDirectAnimeSource
                 subtitles.Add(new(label, Languages.Code(language, label), subtitle));
             }
         // Dubbed audio is never substituted, and an untranslated stream is not a subtitled one.
-        if (!subtitles.Any(s => s.Language == "en")) throw new ProviderException("HiAnime has no English subtitles for this episode. Try another provider.");
+        if (requireEnglishSubtitles && !subtitles.Any(s => s.Language == "en")) throw new ProviderException("HiAnime has no English subtitles for this episode. Try another provider.");
         return [new ResolvedVideo(url, "up to 1080p", Headers, false, Hls: true, Subtitles: Languages.Arrange(subtitles))];
     }
 }

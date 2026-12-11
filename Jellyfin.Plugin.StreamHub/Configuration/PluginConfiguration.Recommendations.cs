@@ -42,7 +42,7 @@ public partial class PluginConfiguration
     /// Gets or sets comma-separated library name substrings to exclude from taste analysis
     /// (e.g. Emby, YouTube, TV-Mediathek, Live TV, Bücher).
     /// </summary>
-    public string RecommendationExcludedLibraries { get; set; } = "Emby,YouTube,TV-Mediathek,Live TV,Bücher,Sammlungen";
+    public string RecommendationExcludedLibraries { get; set; } = "Emby,YouTube,Mediathek,TV-Mediathek,Live TV,Bücher,Sammlungen";
 
     /// <summary>
     /// Gets or sets an optional comma-separated allowlist of library names. When non-empty, overrides exclusions.

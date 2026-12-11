@@ -100,7 +100,30 @@ public sealed class DirectStreamController(
             resolved,
             ct => animeSources.ResolveAsync(resolvedEpKey, ct),
             () => Config.Streaming.EnableStreamingChannels && SourceRegistry.AnyEnabled);
-        await PipeVideoViaFfmpegAsync(ticket, resolved, $"anime:{aniListId}:ep{ep} via {resolvedSiteId}", cancellationToken).ConfigureAwait(false);
+
+        Playback? dubTicket = null;
+        try
+        {
+            using var dubCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            dubCts.CancelAfter(TimeSpan.FromSeconds(8));
+            var dubPlayback = await animeSources.TryResolveDubAsync(anime, ep, resolvedEpKey, dubCts.Token).ConfigureAwait(false);
+            var dubResolved = dubPlayback?.Videos.FirstOrDefault();
+            if (dubResolved is not null && dubPlayback is not null)
+            {
+                var dubKey = dubPlayback.Key;
+                dubTicket = relay.Create(
+                    Guid.Empty,
+                    dubResolved,
+                    ct => animeSources.ResolveDubAsync(dubKey, ct),
+                    () => Config.Streaming.EnableStreamingChannels && SourceRegistry.AnyEnabled);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Direct anime dub resolution skipped for {AniListId} ep {Ep}", aniListId, ep);
+        }
+
+        await PipeVideoViaFfmpegAsync(ticket, resolved, $"anime:{aniListId}:ep{ep} via {resolvedSiteId}", cancellationToken, dubTicket, audioLang: "jpn").ConfigureAwait(false);
     }
 
     [HttpGet("film")]
@@ -162,7 +185,7 @@ public sealed class DirectStreamController(
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
-    private async Task PipeVideoViaFfmpegAsync(Playback ticket, ResolvedVideo resolved, string label, CancellationToken cancellationToken)
+    private async Task PipeVideoViaFfmpegAsync(Playback ticket, ResolvedVideo resolved, string label, CancellationToken cancellationToken, Playback? dubTicket = null, string? audioLang = null)
     {
         var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
         var args = new List<string>
@@ -174,6 +197,17 @@ public sealed class DirectStreamController(
             "-i", ticket.Url
         };
 
+        var subStartIndex = 1;
+        if (dubTicket is not null)
+        {
+            args.AddRange([
+                "-user_agent", dubTicket.Secret,
+                "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+                "-i", dubTicket.Url
+            ]);
+            subStartIndex = 2;
+        }
+
         var subs = resolved.Subtitles ?? [];
         var subUrls = ticket.Subtitles.Take(8).ToList();
         foreach (var subUrl in subUrls)
@@ -181,11 +215,32 @@ public sealed class DirectStreamController(
             args.AddRange(["-i", subUrl]);
         }
 
-        args.AddRange(["-map", "0:v:0?", "-map", "0:a?"]);
+        var preferEng = dubTicket is not null && (
+            string.Equals(Config.ConsumetPreferredAudio, "dub", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Config.ConsumetPreferredAudio, "en", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Config.RecommendationDefaultLanguage, "en_dub", StringComparison.OrdinalIgnoreCase));
+
+        if (preferEng && dubTicket is not null)
+        {
+            args.AddRange(["-map", "0:v:0?", "-map", "1:a:0?", "-metadata:s:a:0", "language=eng", "-metadata:s:a:0", "title=English"]);
+            args.AddRange(["-map", "0:a:0?", "-metadata:s:a:1", "language=jpn", "-metadata:s:a:1", "title=Japanese"]);
+        }
+        else
+        {
+            args.AddRange(["-map", "0:v:0?", "-map", "0:a:0?"]);
+            if (!string.IsNullOrEmpty(audioLang))
+            {
+                args.AddRange(["-metadata:s:a:0", $"language={audioLang}", "-metadata:s:a:0", audioLang == "jpn" ? "title=Japanese" : $"title={audioLang}"]);
+            }
+            if (dubTicket is not null)
+            {
+                args.AddRange(["-map", "1:a:0?", "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=English"]);
+            }
+        }
         for (var i = 0; i < subUrls.Count; i++)
         {
             var meta = i < subs.Count ? subs[i] : null;
-            args.AddRange(["-map", $"{i + 1}:s:0?", $"-metadata:s:s:{i}", $"title={meta?.Label ?? "Subtitles"}", $"-metadata:s:s:{i}", $"language={meta?.Language ?? "eng"}"]);
+            args.AddRange(["-map", $"{i + subStartIndex}:s:0?", $"-metadata:s:s:{i}", $"title={meta?.Label ?? "Subtitles"}", $"-metadata:s:s:{i}", $"language={meta?.Language ?? "eng"}"]);
         }
 
         args.AddRange(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "srt", "-f", "matroska", "pipe:1"]);

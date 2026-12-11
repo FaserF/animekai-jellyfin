@@ -82,7 +82,11 @@ public class AiRecommendationService
         var profile = _tasteService.BuildProfile(request.UserId, request.LibraryIds, config);
         var dismissed = _dismissalStore.GetDismissed(request.UserId);
 
-        var excludedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var excludedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "pokemon",
+            "pokémon"
+        };
         foreach (var raw in profile.AllOwnedTitles.Concat(dismissed.Select(d => d.Title)))
         {
             AddExclusionKeys(excludedSet, raw);

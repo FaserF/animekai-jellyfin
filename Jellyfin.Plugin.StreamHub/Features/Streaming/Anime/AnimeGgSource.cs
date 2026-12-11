@@ -56,6 +56,12 @@ public sealed class AnimeGgSource(SafeHttp http) : IAnimeSource
         return match?.Groups[1].Value ?? throw new ProviderException("An English-subtitled version is unavailable. Dubbed audio has not been substituted.");
     }
 
+    public static string? ParseDubEmbed(string html)
+    {
+        var match = Matches(html, "<div[^>]*id=\"dubbed-Animegg\"[^>]*>\\s*<iframe[^>]*src=\"(/embed/[0-9]+)\"").FirstOrDefault();
+        return match?.Groups[1].Value;
+    }
+
     public static IReadOnlyList<ResolvedVideo> ParseVideos(string html)
     {
         var array = Matches(html, @"var\s+videoSources\s*=\s*(\[.*?\])").FirstOrDefault()?.Groups[1].Value ?? "";
@@ -73,6 +79,15 @@ public sealed class AnimeGgSource(SafeHttp http) : IAnimeSource
         ValidateId(episodeId);
         var html = await http.TextAsync(new Uri(Origin, episodeId), ct);
         var embed = ParseSubEmbed(html);
+        return ParseVideos(await http.TextAsync(new Uri(Origin, embed), ct));
+    }
+
+    public async Task<IReadOnlyList<ResolvedVideo>> ResolveDubAsync(string episodeId, CancellationToken ct)
+    {
+        ValidateId(episodeId);
+        var html = await http.TextAsync(new Uri(Origin, episodeId), ct);
+        var embed = ParseDubEmbed(html);
+        if (embed is null) return [];
         return ParseVideos(await http.TextAsync(new Uri(Origin, embed), ct));
     }
 }

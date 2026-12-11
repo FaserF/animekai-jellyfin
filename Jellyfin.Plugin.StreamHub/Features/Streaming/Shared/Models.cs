@@ -41,6 +41,8 @@ public interface IAnimeSource
     Task<IReadOnlyList<SourceTitle>> SearchAsync(string title, CancellationToken ct);
     Task<IReadOnlyList<SourceEpisode>> EpisodesAsync(string seriesId, Anime anime, CancellationToken ct);
     Task<IReadOnlyList<ResolvedVideo>> ResolveAsync(string episodeId, CancellationToken ct);
+    Task<IReadOnlyList<ResolvedVideo>> ResolveDubAsync(string episodeId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ResolvedVideo>>([]);
 }
 
 public interface IDirectAnimeSource : IAnimeSource

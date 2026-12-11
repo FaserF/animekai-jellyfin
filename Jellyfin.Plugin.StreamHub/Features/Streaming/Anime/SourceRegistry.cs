@@ -63,6 +63,44 @@ public sealed class SourceRegistry(IEnumerable<IAnimeSource> providers, VideoHea
     }
     public Task<IReadOnlyList<ResolvedVideo>> ResolveAsync(string key, CancellationToken ct)
         => Get(key, out var id).ResolveAsync(id, ct);
+    public Task<IReadOnlyList<ResolvedVideo>> ResolveDubAsync(string key, CancellationToken ct)
+        => Get(key, out var id).ResolveDubAsync(id, ct);
+
+    public async Task<AnimePlayback?> TryResolveDubAsync(Anime anime, decimal? number, string preferred, CancellationToken ct)
+    {
+        var (chosenSite, chosenId) = Split(preferred);
+        if (IsEnabled(chosenSite) && sources.TryGetValue(chosenSite, out var chosen) && health.Usable(chosen.Id))
+        {
+            try
+            {
+                var videos = await chosen.ResolveDubAsync(chosenId, ct);
+                if (videos.Count > 0) return new(preferred, videos);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsSiteFailure(ex))
+            {
+                // Ignore dub failure on primary; try other sources below.
+            }
+        }
+        if (number is not > 0) return null;
+        foreach (var source in health.Fastest(ordered.Where(p => p.Id != chosenSite && IsEnabled(p.Id) && health.Usable(p.Id)), p => p.Id))
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                var exact = (await MatchCachedAsync(source, anime, ct)).Titles.Where(t => IsExact(t, anime)).ToArray();
+                if (exact.Length != 1) continue;
+                var same = (await EpisodesAsync(source, exact[0].Id, anime, ct)).Where(e => e.Number == number).ToArray();
+                if (same.Length != 1) continue;
+                var videos = await source.ResolveDubAsync(same[0].Id, ct);
+                if (videos.Count > 0) return new(Key(source.Id, same[0].Id), videos);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsSiteFailure(ex))
+            {
+                // Ignore dub failure on fallback.
+            }
+        }
+        return null;
+    }
     public string Name(string key) => Get(key, out _).Name;
 
     public async Task<IReadOnlyList<SourceMatches>> SearchAsync(Anime anime, CancellationToken ct)
