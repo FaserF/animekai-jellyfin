@@ -33,6 +33,7 @@ public class MediathekStreamProvider : IAnimeStreamProvider
     private readonly IConfigurationProvider _configurationProvider;
     private readonly IMissingEpisodeService? _missingEpisodeService;
     private readonly ISeerrNotificationService? _seerrNotification;
+    private readonly IVirtualLibrarySyncService? _virtualLibrarySyncService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MediathekStreamProvider"/> class.
@@ -43,7 +44,8 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         IMediathekViewApiClient apiClient,
         IConfigurationProvider configurationProvider,
         IMissingEpisodeService? missingEpisodeService = null,
-        ISeerrNotificationService? seerrNotification = null)
+        ISeerrNotificationService? seerrNotification = null,
+        IVirtualLibrarySyncService? virtualLibrarySyncService = null)
     {
         _logger = logger;
         _subscriptionProcessor = subscriptionProcessor;
@@ -51,6 +53,7 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         _configurationProvider = configurationProvider;
         _missingEpisodeService = missingEpisodeService;
         _seerrNotification = seerrNotification;
+        _virtualLibrarySyncService = virtualLibrarySyncService;
     }
 
     /// <inheritdoc />
@@ -106,6 +109,15 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         if (mediathekConfig.EnableMediathekTrending)
         {
             totalQueued += await SyncTrendingStreamsAsync(mediathekConfig, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            CleanupTrendingStreams(mediathekConfig, cancellationToken);
+        }
+
+        if (!mediathekConfig.VirtualLibrary.EnableVirtualLibrary && _virtualLibrarySyncService != null)
+        {
+            await _virtualLibrarySyncService.SyncVirtualLibraryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (_missingEpisodeService != null && mediathekConfig.MissingEpisodes.EnableMissingEpisodesSync)
@@ -164,6 +176,7 @@ public class MediathekStreamProvider : IAnimeStreamProvider
         try
         {
             var result = await _apiClient.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+            var keepPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int synced = 0;
             foreach (var item in result.Results)
             {
@@ -175,11 +188,17 @@ public class MediathekStreamProvider : IAnimeStreamProvider
 
                 var safeName = SanitizeFileName($"{item.Channel} - {item.Topic} - {item.Title}");
                 var strmPath = Path.Combine(trendingDir, $"{safeName}.strm");
+                keepPaths.Add(strmPath);
                 if (!File.Exists(strmPath))
                 {
                     await File.WriteAllTextAsync(strmPath, streamUrl + Environment.NewLine, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
                     synced++;
                 }
+            }
+
+            if (result.Results.Count > 0)
+            {
+                VirtualLibraryCleaner.PruneStaleGeneratedFiles(trendingDir, keepPaths, _logger, cancellationToken);
             }
 
             return synced;
@@ -189,6 +208,26 @@ public class MediathekStreamProvider : IAnimeStreamProvider
             _logger.LogWarning(ex, "Failed to sync Mediathek Top Streams");
             return 0;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task CleanupDisabledAsync(SyncContext context, CancellationToken cancellationToken)
+    {
+        CleanupTrendingStreams(context.Configuration.Mediathek, cancellationToken);
+        if (_virtualLibrarySyncService != null)
+        {
+            await _virtualLibrarySyncService.SyncVirtualLibraryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void CleanupTrendingStreams(Configuration.PluginConfiguration mediathekConfig, CancellationToken cancellationToken)
+    {
+        var rootPath = !string.IsNullOrWhiteSpace(mediathekConfig.Paths.DefaultSubscriptionShowPath)
+            ? mediathekConfig.Paths.DefaultSubscriptionShowPath
+            : "/data/mediathek/tv";
+
+        var trendingDir = Path.Combine(rootPath, "Mediathek Top Streams");
+        VirtualLibraryCleaner.PruneStaleGeneratedFiles(trendingDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase), _logger, cancellationToken);
     }
 
     private static string SanitizeFileName(string name)

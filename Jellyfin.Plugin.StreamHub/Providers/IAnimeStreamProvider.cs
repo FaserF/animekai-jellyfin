@@ -78,6 +78,15 @@ public interface IAnimeStreamProvider
     Task<ProviderSyncResult> SyncEpisodesAsync(SyncContext context, IProgress<double>? progress, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Cleans up stale generated stream links (.strm / .nfo) when this provider or a sub-feature is disabled.
+    /// Physical downloaded media files must never be deleted.
+    /// </summary>
+    /// <param name="context">The synchronization context.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous cleanup operation.</returns>
+    Task CleanupDisabledAsync(SyncContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
     /// Resolves dynamic in-player MediaSources (qualities, clean vs burned CC, Japanese vs English dub).
     /// </summary>
     /// <param name="item">The Jellyfin media item (episode).</param>

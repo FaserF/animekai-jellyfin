@@ -51,6 +51,32 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <inheritdoc />
+    public override void UpdateConfiguration(BasePluginConfiguration configuration)
+    {
+        base.UpdateConfiguration(configuration);
+        RaiseConfigurationSaved();
+
+        if (configuration is PluginConfiguration cfg &&
+            (!cfg.Mediathek.EnableMediathek || !cfg.Mediathek.VirtualLibrary.EnableVirtualLibrary))
+        {
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    Providers.Mediathek.Services.Library.VirtualLibraryCleaner.CleanupDisabledVirtualLibrary(
+                        cfg.Mediathek,
+                        Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+                        System.Threading.CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("StreamHub virtual library cleanup on config save failed: {0}", ex.Message);
+                }
+            });
+        }
+    }
+
+    /// <inheritdoc />
     public override string Name => "StreamHub";
 
     /// <inheritdoc />

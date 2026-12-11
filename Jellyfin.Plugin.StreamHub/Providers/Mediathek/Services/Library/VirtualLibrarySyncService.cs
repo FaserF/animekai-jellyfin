@@ -66,9 +66,16 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
     public async Task<int> SyncVirtualLibraryAsync(CancellationToken cancellationToken, IProgress<double>? progress = null)
     {
         var config = _configurationProvider.ConfigurationOrNull;
-        if (config == null || !config.VirtualLibrary.EnableVirtualLibrary)
+        if (config == null)
         {
-            _logger.LogDebug("Virtual library sync is disabled in configuration.");
+            _logger.LogDebug("Virtual library sync skipped: configuration unavailable.");
+            return 0;
+        }
+
+        if (!config.EnableMediathek || !config.VirtualLibrary.EnableVirtualLibrary)
+        {
+            _logger.LogDebug("Virtual library sync is disabled in configuration; cleaning up stale virtual files.");
+            VirtualLibraryCleaner.CleanupDisabledVirtualLibrary(config, _logger, cancellationToken);
             return 0;
         }
 
@@ -126,7 +133,8 @@ public class VirtualLibrarySyncService : IVirtualLibrarySyncService
 
         if (topics.Count == 0)
         {
-            _logger.LogInformation("No topics configured for virtual library sync.");
+            _logger.LogInformation("No topics configured for virtual library sync; cleaning up stale virtual files.");
+            VirtualLibraryCleaner.CleanupDisabledVirtualLibrary(config, _logger, cancellationToken);
             return 0;
         }
 

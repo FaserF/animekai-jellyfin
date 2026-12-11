@@ -137,8 +137,8 @@ public class MissingEpisodeService : IMissingEpisodeService
             return 0;
         }
 
-        // Clean series name (remove year like " (2018)")
-        var cleanSeriesName = System.Text.RegularExpressions.Regex.Replace(seriesName, @"\s*\(\d{4}\).*", string.Empty).Trim();
+        // Clean series name (remove year like " (2018)" and metadata tags like "[tvdbid-123]")
+        var cleanSeriesName = Regex.Replace(seriesName, @"\s*(\(\d{4}\)|\[[^\]]+\]).*", string.Empty).Trim();
         var localResult = _localMediaScanner.ScanSubscriptionDirectory(seriesPath, cleanSeriesName);
         var localCache = localResult.EpisodeCache;
 
@@ -185,11 +185,20 @@ public class MissingEpisodeService : IMissingEpisodeService
         }
 
         var syncedCount = 0;
-        var isStreamMode = config.MissingEpisodes.SyncMode == MissingEpisodeSyncMode.StreamLink;
+        var isStreamMode = config.MissingEpisodes.SyncMode == MissingEpisodeSyncMode.StreamLink ||
+            string.Equals(config.MediathekSyncMode, "Stream", StringComparison.OrdinalIgnoreCase) ||
+            config.SubscriptionDefaults.DownloadSettings.UseStreamingUrlFiles;
+
+        var normalizedExpectedTopic = NormalizeTopic(cleanSeriesName);
 
         foreach (var item in result.Results)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (!string.Equals(NormalizeTopic(item.Topic), normalizedExpectedTopic, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
 
             var videoInfo = _videoParser.ParseVideoInfo(item.Topic, item.Title);
             if (videoInfo?.SeasonNumber == null || videoInfo.EpisodeNumber == null)
@@ -233,8 +242,13 @@ public class MissingEpisodeService : IMissingEpisodeService
 
             if (isStreamMode)
             {
-                // Write .strm file directly in target series folder
-                var seasonDir = Path.Combine(seriesPath, $"Season {season:D2}");
+                // Write .strm file in Mediathek TV root (never pollute external/local folders)
+                var targetSeriesRoot = !string.IsNullOrWhiteSpace(config.Paths.DefaultSubscriptionShowPath)
+                    ? Path.Combine(config.Paths.DefaultSubscriptionShowPath, SanitizeFileName(cleanSeriesName))
+                    : (seriesPath.Contains("mediathek", StringComparison.OrdinalIgnoreCase)
+                        ? seriesPath
+                        : Path.Combine("/data/mediathek/tv", SanitizeFileName(cleanSeriesName)));
+                var seasonDir = Path.Combine(targetSeriesRoot, $"Season {season:D2}");
                 Directory.CreateDirectory(seasonDir);
 
                 var strmFileName = $"{cleanSeriesName} - S{season:D2}E{episode:D2} - {SanitizeFileName(videoInfo.Title)}.strm";
@@ -325,6 +339,12 @@ public class MissingEpisodeService : IMissingEpisodeService
                     {
                         foreach (var loc in vf.Locations)
                         {
+                            if (loc.Contains("/emby", StringComparison.OrdinalIgnoreCase) ||
+                                loc.Contains("\\emby", StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
                             if (Directory.Exists(loc))
                             {
                                 foreach (var d in Directory.GetDirectories(loc))
@@ -343,6 +363,16 @@ public class MissingEpisodeService : IMissingEpisodeService
         }
 
         return dirs.ToList();
+    }
+
+    private static string NormalizeTopic(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        return Regex.Replace(value.Trim(), @"[^\p{L}\p{N}]+", " ").Trim();
     }
 
     private static string SanitizeFileName(string name)

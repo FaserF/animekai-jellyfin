@@ -31,9 +31,9 @@ public class MissingEpisodesOptions
 
     /// <summary>
     /// Gets or sets the sync mode (Download or StreamLink).
-    /// Default is Download.
+    /// Default is StreamLink.
     /// </summary>
-    public MissingEpisodeSyncMode SyncMode { get; set; } = MissingEpisodeSyncMode.Download;
+    public MissingEpisodeSyncMode SyncMode { get; set; } = MissingEpisodeSyncMode.StreamLink;
 
     /// <summary>
     /// Gets or sets the sync interval in hours.

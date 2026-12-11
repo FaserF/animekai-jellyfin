@@ -62,6 +62,22 @@ public class AnimeSyncService : IAnimeSyncService
                 ? p.IsEnabled(config)
                 : string.Equals(p.ProviderId, specificProviderId, StringComparison.OrdinalIgnoreCase)).ToList();
 
+        if (string.IsNullOrWhiteSpace(specificProviderId))
+        {
+            foreach (var disabledProvider in _providers.Where(p => !p.IsEnabled(config)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await disabledProvider.CleanupDisabledAsync(context, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Cleanup failed for disabled provider {Id}", disabledProvider.ProviderId);
+                }
+            }
+        }
+
         if (activeProviders.Count == 0)
         {
             _logger.LogInformation("No anime stream providers currently enabled for synchronization.");
