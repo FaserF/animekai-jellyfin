@@ -365,12 +365,74 @@ internal static class MkvRemuxHelper
                 }
             }
 
+            // Pre-flight check first HLS segment so a 429/502 CDN does not stall ffmpeg for 100s+
+            if (!await ProbeHlsSegmentHealthyAsync(http, streamUrl, cancellationToken).ConfigureAwait(false))
+            {
+                if (!string.IsNullOrWhiteSpace(altAudioUrl) &&
+                    await ProbeHlsSegmentHealthyAsync(http, altAudioUrl, cancellationToken).ConfigureAwait(false))
+                {
+                    streamUrl = altAudioUrl;
+                    altAudioUrl = null;
+                    effectiveCat = string.Equals(effectiveCat, "dub", StringComparison.OrdinalIgnoreCase) ? "sub" : effectiveCat;
+                    (bestVideoIdx, audioTracks) = await MkvDualAudioHelper.ResolveMasterPlaylistInfoAsync(http, streamUrl, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(altAudioUrl) &&
+                     !await ProbeHlsSegmentHealthyAsync(http, altAudioUrl, cancellationToken).ConfigureAwait(false))
+            {
+                altAudioUrl = null;
+            }
+
         InputCache[cacheKey] = (DateTime.UtcNow.AddMinutes(5), streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat);
         return (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat);
         }
         finally
         {
             gate.Release();
+        }
+    }
+
+    private static async Task<bool> ProbeHlsSegmentHealthyAsync(HttpClient http, string masterOrVariantUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+
+            var body = await http.GetStringAsync(masterOrVariantUrl, cts.Token).ConfigureAwait(false);
+            var firstRef = body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(l => !l.StartsWith('#'));
+            if (string.IsNullOrWhiteSpace(firstRef))
+            {
+                return false;
+            }
+
+            var nextUrl = Uri.TryCreate(firstRef, UriKind.Absolute, out var abs)
+                ? abs.ToString()
+                : new Uri(new Uri(masterOrVariantUrl), firstRef).ToString();
+
+            if (nextUrl.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                var variantBody = await http.GetStringAsync(nextUrl, cts.Token).ConfigureAwait(false);
+                var segRef = variantBody.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault(l => !l.StartsWith('#'));
+                if (string.IsNullOrWhiteSpace(segRef))
+                {
+                    return false;
+                }
+
+                nextUrl = Uri.TryCreate(segRef, UriKind.Absolute, out var segAbs)
+                    ? segAbs.ToString()
+                    : new Uri(new Uri(nextUrl), segRef).ToString();
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, nextUrl);
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
         }
     }
 
