@@ -31,7 +31,7 @@ public class AnimeController : ControllerBase
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
     private readonly IRezeroApiClient _rezeroApiClient;
     private readonly SeerrBridgeService _seerrBridge;
-    private readonly AnimeRequestService _requestService;
+    private readonly StreamRequestService _requestService;
     private readonly MediaBrowser.Controller.Library.ILibraryManager _libraryManager;
     private readonly ILogger<AnimeController> _logger;
 
@@ -43,7 +43,7 @@ public class AnimeController : ControllerBase
         IEnumerable<IAnimeStreamProvider> providers,
         IRezeroApiClient rezeroApiClient,
         SeerrBridgeService seerrBridge,
-        AnimeRequestService requestService,
+        StreamRequestService requestService,
         MediaBrowser.Controller.Library.ILibraryManager libraryManager,
         ILogger<AnimeController> logger)
     {
@@ -193,7 +193,7 @@ public class AnimeController : ControllerBase
     [HttpGet("Requests")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<IReadOnlyList<AnimeRequestRecord>> GetRequests()
+    public ActionResult<IReadOnlyList<StreamRequestRecord>> GetRequests()
     {
         return Ok(_requestService.GetRequests());
     }
@@ -205,8 +205,8 @@ public class AnimeController : ControllerBase
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<AnimeRequestRecord>> SubmitRequest(
-        [FromBody] AnimeRequestDto body,
+    public async Task<ActionResult<StreamRequestRecord>> SubmitRequest(
+        [FromBody] StreamRequestDto body,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(body?.Title))
@@ -215,7 +215,7 @@ public class AnimeController : ControllerBase
         }
 
         var username = User?.Identity?.Name ?? "Jellyfin User";
-        var record = await _requestService.SubmitRequestAsync(body.Title, body.Slug, body.TmdbId, username, cancellationToken).ConfigureAwait(false);
+        var record = await _requestService.SubmitRequestAsync(body.Title, body.Slug, body.TmdbId, username, body.Provider, body.MediaType, cancellationToken).ConfigureAwait(false);
         return Ok(record);
     }
 
@@ -570,14 +570,18 @@ public class AnimeController : ControllerBase
     /// <summary>
     /// Request body for POST /AnimeKai/Request.
     /// </summary>
-    public sealed class AnimeRequestDto
+    public sealed class StreamRequestDto
     {
-        /// <summary>Gets or sets the anime title.</summary>
+        /// <summary>Gets or sets the media title.</summary>
         public string Title { get; set; } = string.Empty;
         /// <summary>Gets or sets the optional slug.</summary>
         public string? Slug { get; set; }
         /// <summary>Gets or sets the optional TMDB ID for Seerr notifications.</summary>
         public int? TmdbId { get; set; }
+        /// <summary>Gets or sets the optional target provider (e.g. consumet, mediathek, moviestv).</summary>
+        public string? Provider { get; set; }
+        /// <summary>Gets or sets the optional media type (e.g. tv, movie).</summary>
+        public string? MediaType { get; set; }
     }
 
     /// <summary>

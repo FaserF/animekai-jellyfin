@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Jellyfin.Plugin.StreamHub.Configuration;
+using Jellyfin.Plugin.StreamHub.Features.Streaming;
 using Jellyfin.Plugin.StreamHub.Providers;
 using Jellyfin.Plugin.StreamHub.Providers.Consumet;
 using Jellyfin.Plugin.StreamHub.Providers.Movies;
@@ -39,6 +40,9 @@ public class AnimeDownloadEmulationService
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor? _libraryMonitor;
     private readonly IEnumerable<IAnimeStreamProvider>? _providers;
+    private readonly AniListCatalog? _aniListCatalog;
+    private readonly TmdbCatalog? _tmdbCatalog;
+    private readonly SourceRegistry? _sourceRegistry;
     private readonly ILogger<AnimeDownloadEmulationService> _logger;
 
     /// <summary>
@@ -49,13 +53,19 @@ public class AnimeDownloadEmulationService
         ILibraryManager libraryManager,
         ILogger<AnimeDownloadEmulationService> logger,
         IEnumerable<IAnimeStreamProvider>? providers = null,
-        ILibraryMonitor? libraryMonitor = null)
+        ILibraryMonitor? libraryMonitor = null,
+        AniListCatalog? aniListCatalog = null,
+        TmdbCatalog? tmdbCatalog = null,
+        SourceRegistry? sourceRegistry = null)
     {
         _syncService = syncService;
         _libraryManager = libraryManager;
         _logger = logger;
         _providers = providers;
         _libraryMonitor = libraryMonitor;
+        _aniListCatalog = aniListCatalog;
+        _tmdbCatalog = tmdbCatalog;
+        _sourceRegistry = sourceRegistry;
     }
 
     /// <summary>
@@ -182,6 +192,47 @@ public class AnimeDownloadEmulationService
             if (payload == null)
             {
                 job.Status = "Failed";
+                job.CompletedUtc = DateTime.UtcNow;
+                return;
+            }
+
+            if (string.Equals(payload.Source, "direct-anime", StringComparison.OrdinalIgnoreCase)
+                && _aniListCatalog is not null
+                && _sourceRegistry is not null
+                && int.TryParse(payload.ShowSlug, out var aniListId))
+            {
+                var animeStorageRoot = !string.IsNullOrWhiteSpace(config.DedicatedStoragePath) ? config.DedicatedStoragePath : "/data/animekai";
+                var (targetDir, written) = await DirectArrHelper.FulfillDirectAnimeAsync(
+                    aniListId,
+                    payload.ShowTitle,
+                    payload.Season,
+                    payload.Episode > 0 ? payload.Episode : null,
+                    animeStorageRoot,
+                    _aniListCatalog,
+                    _sourceRegistry,
+                    config,
+                    _logger,
+                    CancellationToken.None).ConfigureAwait(false);
+                if (written == 0)
+                {
+                    job.Status = "Failed";
+                    job.CompletedUtc = DateTime.UtcNow;
+                    return;
+                }
+
+                TriggerTargetedScan(targetDir);
+                job.StoragePath = targetDir;
+                job.Status = "Completed";
+                job.CompletedUtc = DateTime.UtcNow;
+                return;
+            }
+
+            if (string.Equals(payload.Source, "direct-film", StringComparison.OrdinalIgnoreCase))
+            {
+                var targetDir = await DirectArrHelper.FulfillDirectFilmAsync(payload, _tmdbCatalog, config, CancellationToken.None).ConfigureAwait(false);
+                TriggerTargetedScan(targetDir);
+                job.StoragePath = targetDir;
+                job.Status = "Completed";
                 job.CompletedUtc = DateTime.UtcNow;
                 return;
             }
