@@ -507,8 +507,15 @@ public class AnimeController : ControllerBase
             _logger,
             cancellationToken,
             ytDubAudioUrl,
-            onLiveStarted: () => _ = Task.Run(() => MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl))).ConfigureAwait(false);
-        if (Config.EnableNextEpisodePrefetch && !cancellationToken.IsCancellationRequested)
+            onLiveStarted: () => _ = Task.Run(async () =>
+            {
+                await MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl).ConfigureAwait(false);
+                if (Config.EnableNextEpisodePrefetch)
+                {
+                    MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
+                }
+            })).ConfigureAwait(false);
+        if (Config.EnableNextEpisodePrefetch)
         {
             MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
         }
