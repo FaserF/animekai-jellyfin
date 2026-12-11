@@ -82,7 +82,7 @@ internal static class MkvRemuxHelper
         string? ytDubAudioUrl = null)
     {
         var cat = string.Equals(category, "dub", StringComparison.OrdinalIgnoreCase) ? "dub" : "sub";
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             var resolved = await ResolveFfmpegInputsAsync(consumetBaseUrl, provider, episodeId, cat, cancellationToken).ConfigureAwait(false);
             if (resolved == null)
@@ -107,28 +107,43 @@ internal static class MkvRemuxHelper
             {
                 var headBuf = new byte[8192];
                 var headRead = 0;
-                while (headRead < headBuf.Length)
+                var headTimedOut = false;
+                using var headCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                headCts.CancelAfter(TimeSpan.FromSeconds(12));
+                try
                 {
-                    var n = await proc.StandardOutput.BaseStream.ReadAsync(headBuf.AsMemory(headRead, headBuf.Length - headRead), cancellationToken).ConfigureAwait(false);
-                    if (n == 0)
+                    while (headRead < headBuf.Length)
                     {
-                        break;
-                    }
+                        var n = await proc.StandardOutput.BaseStream.ReadAsync(headBuf.AsMemory(headRead, headBuf.Length - headRead), headCts.Token).ConfigureAwait(false);
+                        if (n == 0)
+                        {
+                            break;
+                        }
 
-                    headRead += n;
-                    if (headRead >= 1024)
-                    {
-                        break;
+                        headRead += n;
+                        if (headRead >= 1024)
+                        {
+                            break;
+                        }
                     }
                 }
-
-                if (headRead == 0)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    await proc.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                    var err = await stderrTask.ConfigureAwait(false);
-                    logger.LogWarning("Consumet live MKV stream exited with {Code} for {Provider}/{Ep}: {Err}", proc.ExitCode, provider, episodeId, err);
+                    headTimedOut = true;
+                }
+
+                if (headTimedOut || headRead == 0)
+                {
+                    try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* already exited */ }
+                    logger.LogWarning("Consumet live MKV produced no data ({Reason}) for {Provider}/{Ep} category={Cat}; {Next}", headTimedOut ? "timeout" : "exit", provider, episodeId, cat, cat == "dub" ? "falling back to sub" : "retrying");
                     InputCache.TryRemove($"{provider}_{episodeId}_{cat}", out _);
-                    if (attempt == 0)
+                    if (cat == "dub")
+                    {
+                        cat = "sub";
+                        continue;
+                    }
+
+                    if (attempt < 2)
                     {
                         await Task.Delay(500, cancellationToken).ConfigureAwait(false);
                         continue;
@@ -459,6 +474,7 @@ internal static class MkvRemuxHelper
             CreateNoWindow = true
         };
 
+        psi.ArgumentList.Add("-nostdin");
         psi.ArgumentList.Add("-v");
         psi.ArgumentList.Add("error");
         psi.ArgumentList.Add("-y");
