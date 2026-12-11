@@ -38,3 +38,9 @@
 4. **On-Demand Wake Latency:** `KomodoOnDemand` adds a one-time cold-start delay (typically 5–15 seconds) on the first stream request while the VPN stack boots.
 5. **Upstream Rate Limits & Blocks:** Shared VPN exit IPs are more frequently rate-limited (`HTTP 429`) or challenged by Cloudflare/upstream CDNs. Keep `VpnRouteScope = UncertainOnly` so AniList/AniSkip/Jikan are not affected by shared VPN IP blocks.
 6. **Legal & Compliance Responsibility:** Streaming copyrighted material from unauthorized third-party sources may violate local laws or terms of service in your jurisdiction. You are solely responsible for ensuring your use of this plugin, any configured third-party providers, and any VPN services complies with applicable laws.
+
+## Provider traffic policy
+
+- External provider media and site requests made through SafeHttp are HTTPS-only (port 443) and restricted to allowed hosts.
+- When EnableVpn is set and VpnProxyUrl is configured, these requests are routed through the VPN proxy. Metadata hosts (AniList, TMDB, MusicBrainz, etc.) stay direct.
+
