@@ -8,7 +8,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.StreamHub.Configuration;
-using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Configuration;
 using Jellyfin.Plugin.StreamHub.Providers.Movies;
 using MediathekView.Api.External;
 using MediathekView.Api.Models;
