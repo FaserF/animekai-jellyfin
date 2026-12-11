@@ -778,6 +778,21 @@
                             <code>{{TotalMovies}}</code> · <code>{{MoviesJellyfin}}</code> · <code>{{MoviesEmby}}</code> · <code>{{TotalSeries}}</code> · <code>{{SeriesJellyfin}}</code> · <code>{{SeriesEmby}}</code><br/>
                             <code>{{ServerUrl}}</code> · <code>{{CtaLabel}}</code> · <code>{{FooterText}}</code> · <code>{{MovieHighlightsHtml}}</code> · <code>{{SeriesHighlightsHtml}}</code> · <code>{{RemainingMoviesCount}}</code> · <code>{{RemainingSeriesCount}}</code>
                         </div>
+                        <div style="margin-top:16px;padding:12px;border:1px solid rgba(255,255,255,0.15);border-radius:8px;background:rgba(0,0,0,0.2);">
+                            <h3 style="margin-top:0;">Newsletter Preview &amp; Live Test</h3>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterTestRecipient">Test Recipient Email (optional — overrides configured recipients)</label><input id="txtNewsletterTestRecipient" type="email" is="emby-input" placeholder="you@example.com" /></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterTestSinceDate">Force Changes Since Date (optional — overrides last-sent timestamp)</label><input id="txtNewsletterTestSinceDate" type="date" is="emby-input" /></div>
+                            <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterTestDays">Override Observed Days (optional — fallback when no date or last-sent)</label><input id="txtNewsletterTestDays" type="number" is="emby-input" min="1" placeholder="7" /></div>
+                            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+                                <button id="btnPreviewNewsletter" is="emby-button" type="button" class="raised"><span>Preview Mail</span></button>
+                                <button id="btnSendTestNewsletter" is="emby-button" type="button" class="raised button-submit"><span>Send Live Test</span></button>
+                            </div>
+                            <div id="newsletterTestStatus" class="fieldDescription" style="margin-top:8px;"></div>
+                            <div id="newsletterPreviewWrap" style="display:none;margin-top:12px;">
+                                <div id="newsletterPreviewMeta" class="fieldDescription" style="margin-bottom:6px;font-weight:bold;"></div>
+                                <iframe id="newsletterPreviewFrame" sandbox="allow-same-origin" style="width:100%;height:520px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;background:#0f172a;"></iframe>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="verticalSection" style="margin-top: 24px;">
@@ -1882,6 +1897,47 @@
                 }
                 page.querySelector("#btnMigrateConsumetDirectDry").addEventListener("click", function () { runDirectMigration(true); });
                 page.querySelector("#btnMigrateConsumetDirectExec").addEventListener("click", function () { runDirectMigration(false); });
+                function buildNewsletterTestQuery(includeRecipient) {
+                    var params = [];
+                    if (includeRecipient) {
+                        var rec = page.querySelector("#txtNewsletterTestRecipient").value.trim();
+                        if (rec) params.push("recipient=" + encodeURIComponent(rec));
+                    }
+                    var sinceDate = page.querySelector("#txtNewsletterTestSinceDate").value.trim();
+                    if (sinceDate) params.push("sinceDate=" + encodeURIComponent(sinceDate));
+                    var days = page.querySelector("#txtNewsletterTestDays").value.trim();
+                    if (days) params.push("days=" + encodeURIComponent(days));
+                    return params.length ? "?" + params.join("&") : "";
+                }
+                page.querySelector("#btnPreviewNewsletter").addEventListener("click", function () {
+                    var statusEl = page.querySelector("#newsletterTestStatus");
+                    statusEl.innerText = "Generating newsletter preview...";
+                    ApiClient.ajax({
+                        type: "GET",
+                        url: ApiClient.getUrl("StreamHub/Newsletter/Preview" + buildNewsletterTestQuery(false)),
+                        dataType: "json"
+                    }).then(function (res) {
+                        statusEl.innerText = "Preview ready.";
+                        page.querySelector("#newsletterPreviewMeta").innerText = "Subject: " + (res.Subject || "") + " (" + (res.Movies || 0) + " movies, " + (res.Series || 0) + " series)";
+                        page.querySelector("#newsletterPreviewFrame").srcdoc = res.Html || "";
+                        page.querySelector("#newsletterPreviewWrap").style.display = "block";
+                    }).catch(function (err) {
+                        statusEl.innerText = "Preview failed: " + ((err && err.message) || "error");
+                    });
+                });
+                page.querySelector("#btnSendTestNewsletter").addEventListener("click", function () {
+                    var statusEl = page.querySelector("#newsletterTestStatus");
+                    statusEl.innerText = "Sending live test newsletter...";
+                    ApiClient.ajax({
+                        type: "POST",
+                        url: ApiClient.getUrl("StreamHub/Newsletter/Test" + buildNewsletterTestQuery(true)),
+                        dataType: "json"
+                    }).then(function (res) {
+                        statusEl.innerText = (res && res.Message) ? res.Message : "Test request completed.";
+                    }).catch(function (err) {
+                        statusEl.innerText = "Live test failed: " + ((err && err.message) || "error");
+                    });
+                });
             });
         </script>
     </div>

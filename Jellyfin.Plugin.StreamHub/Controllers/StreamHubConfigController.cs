@@ -159,22 +159,68 @@ public class StreamHubConfigController : ControllerBase
     }
 
     /// <summary>
+    /// Renders a newsletter HTML preview without sending an email.
+    /// </summary>
+    [HttpGet("Newsletter/Preview")]
+    public async Task<ActionResult> PreviewNewsletter(
+        [FromQuery] int? days = null,
+        [FromQuery] string? sinceDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var sinceUtc = ParseSinceDate(sinceDate);
+        var (subject, html, movies, series, periodStart, periodEnd) = await _newsletterService.PreviewNewsletterAsync(
+            config,
+            observedDaysOverride: days,
+            sinceUtcOverride: sinceUtc,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return Ok(new
+        {
+            Subject = subject,
+            Html = html,
+            Movies = movies,
+            Series = series,
+            PeriodStartUtc = periodStart,
+            PeriodEndUtc = periodEnd
+        });
+    }
+
+    /// <summary>
     /// Sends a one-time test newsletter email to the specified recipient without updating last-sent state.
     /// </summary>
     [HttpPost("Newsletter/Test")]
     public async Task<ActionResult> SendTestNewsletter(
         [FromQuery] string? recipient = null,
-        [FromQuery] int days = 14,
+        [FromQuery] int? days = null,
+        [FromQuery] string? sinceDate = null,
         CancellationToken cancellationToken = default)
     {
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var sinceUtc = ParseSinceDate(sinceDate);
         var (sent, movies, series, msg) = await _newsletterService.SendNewsletterAsync(
             config,
             recipientOverride: recipient,
             observedDaysOverride: days,
             updateLastSent: false,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken,
+            sinceUtcOverride: sinceUtc).ConfigureAwait(false);
         return Ok(new { Sent = sent, Movies = movies, Series = series, Message = msg });
+    }
+
+    private static DateTime? ParseSinceDate(string? sinceDate)
+    {
+        if (string.IsNullOrWhiteSpace(sinceDate))
+        {
+            return null;
+        }
+
+        if (DateTime.TryParse(sinceDate, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var parsed))
+        {
+            return parsed;
+        }
+
+        return null;
     }
 
     private static void MergeJsonObjects(JsonObject target, JsonObject patch)

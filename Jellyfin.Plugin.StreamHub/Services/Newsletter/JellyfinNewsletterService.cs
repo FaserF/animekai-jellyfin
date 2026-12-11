@@ -45,31 +45,33 @@ public sealed class JellyfinNewsletterService
     }
 
     /// <summary>
-    /// Collects newly added movies/series and sends the newsletter email via SMTP.
+    /// Collects newly added movies/series and builds the newsletter preview without sending.
+    /// </summary>
+    public Task<(string Subject, string Html, int MovieCount, int SeriesCount, DateTime PeriodStartUtc, DateTime PeriodEndUtc)> PreviewNewsletterAsync(
+        PluginConfiguration config,
+        int? observedDaysOverride = null,
+        DateTime? sinceUtcOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var (cutoffUtc, nowUtc, movies, series, subject, html) = PrepareNewsletter(config, observedDaysOverride, sinceUtcOverride);
+        return Task.FromResult((subject, html, movies.Count, series.Count, cutoffUtc, nowUtc));
+    }
+
+    /// <summary>
+    /// Collects newly added movies/series and sends the newsletter email via SMTP or Microsoft Graph.
     /// </summary>
     public async Task<(bool Sent, int MovieCount, int SeriesCount, string Message)> SendNewsletterAsync(
         PluginConfiguration config,
         string? recipientOverride = null,
         int? observedDaysOverride = null,
         bool updateLastSent = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTime? sinceUtcOverride = null)
     {
-        var nowUtc = DateTime.UtcNow;
-        var days = observedDaysOverride is > 0 ? observedDaysOverride.Value : Math.Max(1, config.NewsletterObservedDays);
-        var cutoffUtc = observedDaysOverride.HasValue
-            ? nowUtc.AddDays(-days)
-            : (config.NewsletterLastSentUtc is { } last && last > nowUtc.AddDays(-days) ? last : nowUtc.AddDays(-days));
-
-        var excludedLibraries = SplitCsv(config.NewsletterExcludedLibraries);
-        var excludedPaths = SplitCsv(config.NewsletterExcludedPaths);
-        var excludedGenres = SplitCsv(config.NewsletterExcludedGenres);
-        var jfUrl = !string.IsNullOrWhiteSpace(config.NewsletterJellyfinUrl)
-            ? config.NewsletterJellyfinUrl.TrimEnd('/')
-            : config.PublicServerUrl?.TrimEnd('/');
-
-        var folderMap = BuildCollectionFolderMap();
-        var movies = CollectMovies(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
-        var series = CollectSeries(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        _logger.LogInformation("Newsletter run started (recipientOverride={Recipient}, daysOverride={Days}, sinceOverride={Since:O}).",
+            recipientOverride ?? "(configured)", observedDaysOverride, sinceUtcOverride);
+        var (_, nowUtc, movies, series, subject, html) = PrepareNewsletter(config, observedDaysOverride, sinceUtcOverride);
         if (movies.Count == 0 && series.Count == 0)
         {
             return (false, 0, 0, "No new non-excluded movies or series found in the observed period.");
@@ -83,13 +85,6 @@ public sealed class JellyfinNewsletterService
             return (false, movies.Count, series.Count, "No newsletter recipients configured.");
         }
 
-        var html = NewsletterHtmlBuilder.BuildHtml(movies, series, cutoffUtc, nowUtc, jfUrl, config.NewsletterMaxDisplayedItems, config);
-        var mJf = movies.Count(m => string.Equals(m.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
-        var mEm = movies.Count(m => string.Equals(m.Source, "Emby", StringComparison.OrdinalIgnoreCase));
-        var sJf = series.Count(s => string.Equals(s.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
-        var sEm = series.Count(s => string.Equals(s.Source, "Emby", StringComparison.OrdinalIgnoreCase));
-        var subject = NewsletterHtmlBuilder.BuildSubject(config, movies.Count, series.Count, mJf, mEm, sJf, sEm, cutoffUtc, nowUtc);
-
         await SendEmailAsync(config, recipients, subject, html, cancellationToken).ConfigureAwait(false);
         if (updateLastSent && string.IsNullOrWhiteSpace(recipientOverride) && Plugin.Instance != null)
         {
@@ -99,6 +94,42 @@ public sealed class JellyfinNewsletterService
 
         _logger.LogInformation("Newsletter sent to {Count} recipient(s): {Movies} movies, {Series} series.", recipients.Count, movies.Count, series.Count);
         return (true, movies.Count, series.Count, $"Newsletter sent to {string.Join(", ", recipients)} ({movies.Count} movies, {series.Count} series).");
+    }
+
+    private (DateTime CutoffUtc, DateTime NowUtc, List<NewsletterEntry> Movies, List<NewsletterEntry> Series, string Subject, string Html) PrepareNewsletter(
+        PluginConfiguration config,
+        int? observedDaysOverride,
+        DateTime? sinceUtcOverride)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var nowUtc = DateTime.UtcNow;
+        var days = observedDaysOverride is > 0 ? observedDaysOverride.Value : Math.Max(1, config.NewsletterObservedDays);
+        var cutoffUtc = sinceUtcOverride.HasValue
+            ? sinceUtcOverride.Value.ToUniversalTime()
+            : observedDaysOverride is > 0
+                ? nowUtc.AddDays(-days)
+                : (config.NewsletterLastSentUtc ?? nowUtc.AddDays(-days));
+
+        var excludedLibraries = SplitCsv(config.NewsletterExcludedLibraries);
+        var excludedPaths = SplitCsv(config.NewsletterExcludedPaths);
+        var excludedGenres = SplitCsv(config.NewsletterExcludedGenres);
+        var jfUrl = !string.IsNullOrWhiteSpace(config.NewsletterJellyfinUrl)
+            ? config.NewsletterJellyfinUrl.TrimEnd('/')
+            : config.PublicServerUrl?.TrimEnd('/');
+
+        var folderMap = BuildCollectionFolderMap();
+        var movies = CollectMovies(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        var series = CollectSeries(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        _logger.LogInformation("Newsletter collected {Movies} movies and {Series} series since {Cutoff:O} in {ElapsedMs}ms.",
+            movies.Count, series.Count, cutoffUtc, sw.ElapsedMilliseconds);
+
+        var html = NewsletterHtmlBuilder.BuildHtml(movies, series, cutoffUtc, nowUtc, jfUrl, config.NewsletterMaxDisplayedItems, config);
+        var mJf = movies.Count(m => string.Equals(m.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
+        var mEm = movies.Count(m => string.Equals(m.Source, "Emby", StringComparison.OrdinalIgnoreCase));
+        var sJf = series.Count(s => string.Equals(s.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
+        var sEm = series.Count(s => string.Equals(s.Source, "Emby", StringComparison.OrdinalIgnoreCase));
+        var subject = NewsletterHtmlBuilder.BuildSubject(config, movies.Count, series.Count, mJf, mEm, sJf, sEm, cutoffUtc, nowUtc);
+        return (cutoffUtc, nowUtc, movies, series, subject, html);
     }
 
     private List<NewsletterEntry> CollectMovies(
@@ -415,6 +446,8 @@ public sealed class JellyfinNewsletterService
         using var client = new SmtpClient(config.NewsletterSmtpHost, config.NewsletterSmtpPort > 0 ? config.NewsletterSmtpPort : 25)
         {
             EnableSsl = config.NewsletterSmtpUseSsl,
+            DeliveryMethod = SmtpDeliveryMethod.Network,
+            UseDefaultCredentials = false,
             Timeout = 15000
         };
         if (!string.IsNullOrWhiteSpace(config.NewsletterSmtpUser))
@@ -422,7 +455,9 @@ public sealed class JellyfinNewsletterService
             client.Credentials = new NetworkCredential(config.NewsletterSmtpUser, config.NewsletterSmtpPass);
         }
 
-        await client.SendMailAsync(message, cancellationToken).ConfigureAwait(false);
+        using var smtpCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        smtpCts.CancelAfter(TimeSpan.FromSeconds(15));
+        await client.SendMailAsync(message, smtpCts.Token).ConfigureAwait(false);
     }
 
     private static string? BuildItemUrl(string? jfUrl, Guid id) =>
