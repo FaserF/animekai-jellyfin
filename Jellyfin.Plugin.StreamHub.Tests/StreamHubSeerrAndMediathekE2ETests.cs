@@ -136,4 +136,16 @@ public class StreamHubSeerrAndMediathekE2ETests
         subProcessor.Verify(x => x.ProcessSubscriptionAsync(It.IsAny<Subscription>(), It.IsAny<CancellationToken>()), Times.Once);
         seerrNotif.Verify(x => x.TriggerRecentlyAddedScanAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public void AnimeRequestService_RememberUpcomingRequest_ShouldQueuePendingRelease()
+    {
+        var syncMock = new Mock<IAnimeSyncService>();
+        var seerr = new SeerrBridgeService(new HttpClient(), NullLogger<SeerrBridgeService>.Instance);
+        var reqService = new AnimeRequestService(syncMock.Object, seerr, NullLogger<AnimeRequestService>.Instance);
+
+        var rec = reqService.RememberUpcomingRequest("BLADE & BASTARD", 270000, "Seerr (Rescued)");
+        rec.Status.Should().Be("PendingRelease");
+        reqService.GetRequests().Should().ContainSingle(r => r.Title == "BLADE & BASTARD" && r.Status == "PendingRelease");
+    }
 }

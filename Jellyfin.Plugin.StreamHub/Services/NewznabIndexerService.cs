@@ -32,6 +32,7 @@ public class NewznabIndexerService
     private readonly HttpClient _httpClient;
     private readonly MovieTvConsumetClient? _movieTvClient;
     private readonly IMediathekViewApiClient? _mediathekClient;
+    private readonly AnimeRequestService? _requestService;
     private readonly ILogger<NewznabIndexerService> _logger;
 
     /// <summary>
@@ -41,12 +42,14 @@ public class NewznabIndexerService
         HttpClient httpClient,
         ILogger<NewznabIndexerService> logger,
         MovieTvConsumetClient? movieTvClient = null,
-        IMediathekViewApiClient? mediathekClient = null)
+        IMediathekViewApiClient? mediathekClient = null,
+        AnimeRequestService? requestService = null)
     {
         _httpClient = httpClient;
         _logger = logger;
         _movieTvClient = movieTvClient;
         _mediathekClient = mediathekClient;
+        _requestService = requestService;
     }
 
     /// <summary>
@@ -356,6 +359,11 @@ public class NewznabIndexerService
                     _logger.LogDebug(ex, "Mediathek Newznab search failed for '{Query}'", resolvedQuery);
                 }
             }
+            if (items.Count == 0 && !string.IsNullOrWhiteSpace(resolvedQuery) && config.EnableConsumet)
+            {
+                int? parsedTmdb = int.TryParse(tmdbId, out var tid) ? tid : null;
+                _requestService?.RememberUpcomingRequest(resolvedQuery, parsedTmdb, "Newznab/Arr");
+            }
         }
 
         XNamespace newznab = "http://www.newznab.com/DTD/2010/feeds/attributes/";
@@ -365,8 +373,8 @@ public class NewznabIndexerService
                 new XAttribute("version", "2.0"),
                 new XAttribute(XNamespace.Xmlns + "newznab", newznab),
                 new XElement("channel",
-                    new XElement("title", "AnimeKai Newznab"),
-                    new XElement("description", "AnimeKai Fan-Edits & Consumet HLS Gateway"),
+                    new XElement("title", "StreamHub Newznab"),
+                    new XElement("description", "StreamHub Multi-Platform HLS & Mediathek Indexer"),
                     new XElement(newznab + "response",
                         new XAttribute("offset", "0"),
                         new XAttribute("total", items.Count.ToString(CultureInfo.InvariantCulture))),

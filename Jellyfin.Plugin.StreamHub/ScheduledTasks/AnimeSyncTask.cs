@@ -18,6 +18,7 @@ public class AnimeSyncTask : IScheduledTask
     private readonly IAnimeSyncService _syncService;
     private readonly ILogger<AnimeSyncTask> _logger;
     private readonly AiRecommendationService? _recommendationService;
+    private readonly AnimeRequestService? _requestService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AnimeSyncTask"/> class.
@@ -25,11 +26,13 @@ public class AnimeSyncTask : IScheduledTask
     public AnimeSyncTask(
         IAnimeSyncService syncService,
         ILogger<AnimeSyncTask> logger,
-        AiRecommendationService? recommendationService = null)
+        AiRecommendationService? recommendationService = null,
+        AnimeRequestService? requestService = null)
     {
         _syncService = syncService;
         _logger = logger;
         _recommendationService = recommendationService;
+        _requestService = requestService;
     }
 
     /// <inheritdoc />
@@ -54,6 +57,11 @@ public class AnimeSyncTask : IScheduledTask
             _logger.LogInformation("StreamHub sync completed: {Count} items synced across active providers.", result.TotalEpisodesSynced);
 
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+            if (_requestService != null)
+            {
+                await _requestService.SyncPendingRequestsAndRescueSeerrAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             if (_recommendationService != null && config.EnableAutoRecommendProvisioning)
             {
                 await _recommendationService.RunAutoProvisionAsync(config, cancellationToken).ConfigureAwait(false);
