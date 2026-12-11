@@ -435,4 +435,113 @@ internal static class MkvDualAudioHelper
             return (0, audioTracks);
         }
     }
+
+    /// <summary>
+    /// Probes the first video segment and, if present, the first audio track segment of an HLS playlist in parallel
+    /// so rate-limited (429/502) CDNs are rejected within 5s instead of stalling ffmpeg.
+    /// </summary>
+    internal static async Task<bool> ProbeHlsSegmentHealthyAsync(HttpClient http, string masterOrVariantUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+
+            var body = await http.GetStringAsync(masterOrVariantUrl, cts.Token).ConfigureAwait(false);
+            var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var firstRef = lines.FirstOrDefault(l => !l.StartsWith('#'));
+            if (string.IsNullOrWhiteSpace(firstRef))
+            {
+                return false;
+            }
+
+            var probeTasks = new List<Task<bool>>
+            {
+                ProbeSinglePlaylistFirstSegmentAsync(http, masterOrVariantUrl, firstRef, cts.Token)
+            };
+
+            var firstAudioLine = lines.FirstOrDefault(l => l.StartsWith("#EXT-X-MEDIA:TYPE=AUDIO", StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(firstAudioLine))
+            {
+                var uriMatch = System.Text.RegularExpressions.Regex.Match(firstAudioLine, @"URI=""([^""]+)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (uriMatch.Success && !string.IsNullOrWhiteSpace(uriMatch.Groups[1].Value))
+                {
+                    probeTasks.Add(ProbeSinglePlaylistFirstSegmentAsync(http, masterOrVariantUrl, uriMatch.Groups[1].Value, cts.Token));
+                }
+            }
+
+            var results = await Task.WhenAll(probeTasks).ConfigureAwait(false);
+            return results.All(ok => ok);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> ProbeSinglePlaylistFirstSegmentAsync(HttpClient http, string baseUrl, string relativeOrAbsoluteRef, CancellationToken cancellationToken)
+    {
+        var nextUrl = Uri.TryCreate(relativeOrAbsoluteRef, UriKind.Absolute, out var abs)
+            ? abs.ToString()
+            : new Uri(new Uri(baseUrl), relativeOrAbsoluteRef).ToString();
+
+        if (nextUrl.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
+        {
+            var variantBody = await http.GetStringAsync(nextUrl, cancellationToken).ConfigureAwait(false);
+            var segRef = variantBody.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(l => !l.StartsWith('#'));
+            if (string.IsNullOrWhiteSpace(segRef))
+            {
+                return false;
+            }
+
+            nextUrl = Uri.TryCreate(segRef, UriKind.Absolute, out var segAbs)
+                ? segAbs.ToString()
+                : new Uri(new Uri(nextUrl), segRef).ToString();
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, nextUrl);
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        return resp.IsSuccessStatusCode;
+    }
+
+    internal static List<int> BuildOrderedAudioIndices(IReadOnlyList<(string LangCode, string Title)> audioTracks, string preferredCategory)
+    {
+        var isDubPreferred = string.Equals(preferredCategory, "dub", StringComparison.OrdinalIgnoreCase);
+        var targetLang = isDubPreferred ? "eng" : "jpn";
+        var prefIdx = 0;
+        for (var i = 0; i < audioTracks.Count; i++)
+        {
+            if (string.Equals(audioTracks[i].LangCode, targetLang, StringComparison.OrdinalIgnoreCase))
+            {
+                prefIdx = i;
+                break;
+            }
+        }
+
+        var ordered = new List<int> { prefIdx };
+        var preferredOrder = isDubPreferred
+            ? new[] { "eng", "deu", "jpn", "zho" }
+            : new[] { "jpn", "eng", "deu", "zho" };
+        foreach (var lang in preferredOrder)
+        {
+            for (var i = 0; i < audioTracks.Count; i++)
+            {
+                if (!ordered.Contains(i) && string.Equals(audioTracks[i].LangCode, lang, StringComparison.OrdinalIgnoreCase))
+                {
+                    ordered.Add(i);
+                }
+            }
+        }
+
+        for (var i = 0; i < audioTracks.Count && ordered.Count < 4; i++)
+        {
+            if (!ordered.Contains(i))
+            {
+                ordered.Add(i);
+            }
+        }
+
+        return ordered;
+    }
 }

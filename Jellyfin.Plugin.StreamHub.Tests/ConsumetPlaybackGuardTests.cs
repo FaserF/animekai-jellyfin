@@ -68,4 +68,28 @@ public class ConsumetPlaybackGuardTests
 
         Assert.False(result);
     }
+
+    [Fact]
+    public void ConsumetPreferredAudio_DefaultsToJapaneseSub()
+    {
+        var cfg = new Jellyfin.Plugin.StreamHub.Configuration.PluginConfiguration();
+        Assert.Equal("sub", cfg.ConsumetPreferredAudio);
+    }
+
+    [Fact]
+    public void BuildOrderedAudioIndices_KeepsEnglishFirstWhenDubPreferred()
+    {
+        var tracks = new List<(string LangCode, string Title)>
+        {
+            ("jpn", "Japanese"),
+            ("deu", "German"),
+            ("eng", "English")
+        };
+
+        var dubOrder = MkvDualAudioHelper.BuildOrderedAudioIndices(tracks, "dub");
+        Assert.Equal(new[] { 2, 1, 0 }, dubOrder);
+
+        var subOrder = MkvDualAudioHelper.BuildOrderedAudioIndices(tracks, "sub");
+        Assert.Equal(new[] { 0, 2, 1 }, subOrder);
+    }
 }

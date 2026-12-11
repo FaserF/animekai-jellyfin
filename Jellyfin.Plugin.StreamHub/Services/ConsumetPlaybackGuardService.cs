@@ -24,6 +24,7 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
     private readonly IUserManager _userManager;
     private readonly ILogger<ConsumetPlaybackGuardService> _logger;
     private readonly ConcurrentDictionary<(Guid UserId, Guid ItemId), bool> _playedAtStart = new();
+    private readonly ConcurrentDictionary<(Guid UserId, Guid ItemId), long> _lastProgressTicks = new();
 
     public ConsumetPlaybackGuardService(
         ISessionManager sessionManager,
@@ -40,6 +41,7 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _sessionManager.PlaybackStart += OnPlaybackStart;
+        _sessionManager.PlaybackProgress += OnPlaybackProgress;
         _sessionManager.PlaybackStopped += OnPlaybackStopped;
         return Task.CompletedTask;
     }
@@ -47,9 +49,31 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
     public Task StopAsync(CancellationToken cancellationToken)
     {
         _sessionManager.PlaybackStart -= OnPlaybackStart;
+        _sessionManager.PlaybackProgress -= OnPlaybackProgress;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
         _playedAtStart.Clear();
+        _lastProgressTicks.Clear();
         return Task.CompletedTask;
+    }
+
+    private void OnPlaybackProgress(object? sender, PlaybackProgressEventArgs e)
+    {
+        try
+        {
+            if (e.Item == null || e.Session == null || e.Session.UserId.Equals(Guid.Empty) || (e.PlaybackPositionTicks ?? 0) <= 0)
+            {
+                return;
+            }
+
+            if (IsConsumetOrStrmItem(e.Item, e.MediaInfo?.Path, e.MediaSourceId))
+            {
+                _lastProgressTicks[(e.Session.UserId, e.Item.Id)] = e.PlaybackPositionTicks!.Value;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "ConsumetPlaybackGuardService failed to record PlaybackProgress");
+        }
     }
 
     private void OnPlaybackStart(object? sender, PlaybackProgressEventArgs e)
@@ -92,6 +116,7 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
 
             var key = (e.Session.UserId, e.Item.Id);
             var hadStart = _playedAtStart.TryRemove(key, out var wasAlreadyPlayed);
+            _lastProgressTicks.TryRemove(key, out var lastProgressTicks);
 
             if (!IsConsumetOrStrmItem(e.Item, e.MediaInfo?.Path, e.MediaSourceId))
             {
@@ -110,7 +135,7 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
                 return;
             }
 
-            var positionTicks = e.PlaybackPositionTicks ?? data.PlaybackPositionTicks;
+            var positionTicks = Math.Max(e.PlaybackPositionTicks ?? 0, Math.Max(data.PlaybackPositionTicks, lastProgressTicks));
             var wasLive = MkvRemuxHelper.WasLiveStreamedRecently(e.MediaInfo?.Path, e.Item.Path);
 
             if (!ShouldRevertPlayedOnStop(
@@ -123,6 +148,12 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
                     e.Item is Movie,
                     wasLive))
             {
+                if (positionTicks > 0 && data.PlaybackPositionTicks <= 0)
+                {
+                    data.PlaybackPositionTicks = positionTicks;
+                    _userDataManager.SaveUserData(user, e.Item, data, UserDataSaveReason.PlaybackFinished, CancellationToken.None);
+                }
+
                 return;
             }
 

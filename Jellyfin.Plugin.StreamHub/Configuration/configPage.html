@@ -282,8 +282,8 @@
                             <div class="selectContainer">
                                 <label class="selectLabel" for="selectConsumetPreferredAudio">Default Audio</label>
                                 <select is="emby-select" id="selectConsumetPreferredAudio" name="ConsumetPreferredAudio" class="emby-select">
-                                    <option value="dub">English (Dub) [Default]</option>
-                                    <option value="sub">Japanese (Sub)</option>
+                                    <option value="sub">Japanese (Sub) [Default]</option>
+                                    <option value="dub">English (Dub)</option>
                                 </select>
                             </div>
                             <div class="checkboxContainer">
@@ -1019,7 +1019,7 @@
                     page.querySelector("#selectConsumetIntegrationMode").value = config.ConsumetIntegrationMode || "DedicatedLibrary";
                     page.querySelector("#txtConsumetApiUrl").value = config.ConsumetApiUrl || "http://consumet-proxy:3000";
                     page.querySelector("#selectConsumetProvider").value = config.ConsumetProvider || "hianime";
-                    page.querySelector("#selectConsumetPreferredAudio").value = config.ConsumetPreferredAudio || "dub";
+                    page.querySelector("#selectConsumetPreferredAudio").value = config.ConsumetPreferredAudio || "sub";
                     page.querySelector("#chkConsumetDefaultSubtitles").checked = config.ConsumetEnableSubtitlesByDefault === true;
                     page.querySelector("#txtConsumetAnimeSlugs").value = config.ConsumetSubscribedShows || "";
                     page.querySelector("#chkEnableConsumetTrending").checked = config.EnableConsumetTrending === true;
@@ -1331,7 +1331,7 @@
                         config.ConsumetIntegrationMode = page.querySelector("#selectConsumetIntegrationMode").value;
                         config.ConsumetApiUrl = page.querySelector("#txtConsumetApiUrl").value.trim();
                         config.ConsumetProvider = page.querySelector("#selectConsumetProvider").value;
-                        config.ConsumetPreferredAudio = page.querySelector("#selectConsumetPreferredAudio").value || "dub";
+                        config.ConsumetPreferredAudio = page.querySelector("#selectConsumetPreferredAudio").value || "sub";
                         config.ConsumetEnableSubtitlesByDefault = page.querySelector("#chkConsumetDefaultSubtitles").checked;
                         config.ConsumetSubscribedShows = page.querySelector("#txtConsumetAnimeSlugs").value.trim();
                         config.EnableConsumetTrending = page.querySelector("#chkEnableConsumetTrending").checked;
