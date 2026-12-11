@@ -502,6 +502,24 @@ public class AnimeController : ControllerBase
             if (rangeStr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
                 !rangeStr.StartsWith("bytes=0-", StringComparison.OrdinalIgnoreCase))
             {
+                // Wait for background remux to finish so we can serve the exact requested byte range instead of 416 -> 0:00 restart
+                try
+                {
+                    var rangeCompleted = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken)).ConfigureAwait(false);
+                    if (rangeCompleted == remuxTask)
+                    {
+                        var readyPath = await remuxTask.ConfigureAwait(false);
+                        if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
+                        {
+                            return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return StatusCode(499);
+                }
+
                 Response.Headers["Accept-Ranges"] = "none";
                 return StatusCode(StatusCodes.Status416RangeNotSatisfiable);
             }
