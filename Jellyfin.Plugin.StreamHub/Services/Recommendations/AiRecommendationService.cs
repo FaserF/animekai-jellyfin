@@ -28,7 +28,7 @@ public class AiRecommendationService
     private readonly RecommendationDismissalStore _dismissalStore;
     private readonly OmniRouteChatClient _chatClient;
     private readonly SeerrBridgeService _seerrBridge;
-    private readonly AnimeRequestService _requestService;
+    private readonly StreamRequestService _requestService;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<AiRecommendationService> _logger;
 
@@ -42,7 +42,7 @@ public class AiRecommendationService
         RecommendationDismissalStore dismissalStore,
         OmniRouteChatClient chatClient,
         SeerrBridgeService seerrBridge,
-        AnimeRequestService requestService,
+        StreamRequestService requestService,
         IHttpClientFactory httpClientFactory,
         ILogger<AiRecommendationService> logger)
     {

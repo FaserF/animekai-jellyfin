@@ -27,7 +27,7 @@ public class RecommendationsController : ControllerBase
     private readonly AiRecommendationService _recommendationService;
     private readonly UserTasteProfileService _tasteService;
     private readonly RecommendationDismissalStore _dismissalStore;
-    private readonly AnimeRequestService _requestService;
+    private readonly StreamRequestService _requestService;
     private readonly SeerrBridgeService _seerrBridge;
     private readonly IUserManager _userManager;
     private readonly ILogger<RecommendationsController> _logger;
@@ -39,7 +39,7 @@ public class RecommendationsController : ControllerBase
         AiRecommendationService recommendationService,
         UserTasteProfileService tasteService,
         RecommendationDismissalStore dismissalStore,
-        AnimeRequestService requestService,
+        StreamRequestService requestService,
         SeerrBridgeService seerrBridge,
         IUserManager userManager,
         ILogger<RecommendationsController> logger)
@@ -143,7 +143,7 @@ public class RecommendationsController : ControllerBase
     }
 
     /// <summary>
-    /// Submits a 1-click request for a recommended title via Seerr and/or AnimeRequestService.
+    /// Submits a 1-click request for a recommended title via Seerr and/or StreamRequestService.
     /// </summary>
     [HttpPost("Request")]
     [ProducesResponseType(StatusCodes.Status200OK)]

@@ -60,7 +60,7 @@ flowchart LR
 ## 🚀 Quick Start
 
 1. **Install Plugin:** Add the plugin repository or copy `Jellyfin.Plugin.StreamHub.dll` into Jellyfin's `plugins/StreamHub/` directory and restart Jellyfin.
-2. **Deploy `consumet-proxy` *(optional, for Consumet & Movies/TV)*:** Follow the [Consumet Proxy Setup Guide](docs/consumet-setup.md).
+2. **Deploy `consumet-proxy` *(optional fallback)*:** Direct Anime (HiAnime, AnimeGG, AnimeHeaven), Direct Movies/TV (7 native sources), Lossless Music (Monochrome/Deezer), and Mediathek all work **100% natively without external proxies**. For optional Consumet fallback (`animepahe`, `gogoanime`, `sflix`, etc.), follow the [Consumet Proxy Setup Guide](docs/consumet-setup.md).
 3. **Configure Providers:** Open **Jellyfin Dashboard → Plugins → StreamHub** (all external providers default to `false` until enabled). See [Configuration Reference](docs/configuration.md).
 4. **Connect Seerr / `*Arr` *(optional)*:** Follow [Seerr & `*Arr` Integration](docs/seerr-and-arr.md).
 

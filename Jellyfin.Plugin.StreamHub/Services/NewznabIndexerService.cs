@@ -32,7 +32,7 @@ public class NewznabIndexerService
     private readonly HttpClient _httpClient;
     private readonly MovieTvConsumetClient? _movieTvClient;
     private readonly IMediathekViewApiClient? _mediathekClient;
-    private readonly AnimeRequestService? _requestService;
+    private readonly StreamRequestService? _requestService;
     private readonly ILogger<NewznabIndexerService> _logger;
 
     /// <summary>
@@ -43,7 +43,7 @@ public class NewznabIndexerService
         ILogger<NewznabIndexerService> logger,
         MovieTvConsumetClient? movieTvClient = null,
         IMediathekViewApiClient? mediathekClient = null,
-        AnimeRequestService? requestService = null)
+        StreamRequestService? requestService = null)
     {
         _httpClient = httpClient;
         _logger = logger;
