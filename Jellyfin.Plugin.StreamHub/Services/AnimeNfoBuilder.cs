@@ -20,7 +20,8 @@ internal static class AnimeNfoBuilder
         string? tvdbId = null,
         string? imdbId = null,
         double? imdbRating = null,
-        string? tmdbId = null)
+        string? tmdbId = null,
+        int? year = null)
     {
         var hasValidPlot = !string.IsNullOrWhiteSpace(plot) &&
             !plot.StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase);
@@ -35,8 +36,14 @@ internal static class AnimeNfoBuilder
             new XElement("plot", hasValidPlot ? plot : string.Empty),
             new XElement("studio", studio ?? "Anime Kai & Fan-Edits"),
             new XElement("status", "Continuing"),
-            new XElement("lockdata", hasValidPlot && hasProviderId ? "true" : "false")
+            new XElement("lockdata", hasValidPlot && hasProviderId && year is > 1900 ? "true" : "false")
         };
+
+        if (year is > 1900)
+        {
+            elements.Add(new XElement("year", year.Value));
+            elements.Add(new XElement("premiered", $"{year.Value}-01-01"));
+        }
 
         if (!string.IsNullOrWhiteSpace(tvdbId))
         {
@@ -294,7 +301,7 @@ internal static class AnimeNfoBuilder
         return doc.Declaration + Environment.NewLine + doc;
     }
 
-    internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null)
+    internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null, bool lockData = true)
     {
         var doc = new XDocument(
             new XDeclaration("1.0", "utf-8", "yes"),
@@ -302,7 +309,7 @@ internal static class AnimeNfoBuilder
                 new XElement("title", title),
                 new XElement("seasonnumber", seasonNumber),
                 new XElement("plot", plot ?? string.Empty),
-                new XElement("lockdata", "true")));
+                new XElement("lockdata", lockData ? "true" : "false")));
         return doc.Declaration + Environment.NewLine + doc;
     }
 

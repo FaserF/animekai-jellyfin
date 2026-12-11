@@ -23,9 +23,23 @@ namespace Jellyfin.Plugin.StreamHub.Providers;
 /// </summary>
 internal static class AnimeKaiNfoReader
 {
-    internal static bool IsAnimeKaiPath(string? path)
+    internal static bool IsExternalPluginLibraryPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        return path.Contains("/emby", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("\\emby", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("/youtube", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("\\youtube", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("mediathek", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsAnimeKaiPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || IsExternalPluginLibraryPath(path))
         {
             return false;
         }
@@ -362,7 +376,17 @@ internal static class AnimeKaiNfoReader
             foreach (var item in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(item.Path))
+                if (string.IsNullOrWhiteSpace(item.Path) || IsExternalPluginLibraryPath(item.Path))
+                {
+                    continue;
+                }
+
+                var inExcludedCollection = libraryManager.GetCollectionFolders(item).Any(cf =>
+                    !string.IsNullOrWhiteSpace(cf.Name) &&
+                    (cf.Name.Contains("Emby", StringComparison.OrdinalIgnoreCase) ||
+                     cf.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase) ||
+                     cf.Name.Contains("Mediathek", StringComparison.OrdinalIgnoreCase)));
+                if (inExcludedCollection)
                 {
                     continue;
                 }

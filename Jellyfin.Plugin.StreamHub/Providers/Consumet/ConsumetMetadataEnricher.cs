@@ -141,7 +141,10 @@ internal static class ConsumetMetadataEnricher
         }
 
         var (cleanTitle, preferredYear) = ConsumetEpisodeFallbackEnricher.SplitYearFromTitle(searchTitle);
-        preferredYear ??= nfoHints?.Year;
+        if (targetSeason <= 1)
+        {
+            preferredYear ??= nfoHints?.Year;
+        }
         var cacheKey = $"{cleanTitle}|m={expectMovie}|s={targetSeason}|y={preferredYear}";
         if (SeriesCache.TryGetValue(cacheKey, out var cachedSeries) && (DateTime.UtcNow - cachedSeries.FetchedUtc).TotalHours < 12)
         {
@@ -197,6 +200,16 @@ internal static class ConsumetMetadataEnricher
 
             if (!selectedMedia.HasValue)
             {
+                if (!selectedMedia.HasValue && expectMovie)
+                {
+                    var jikanMovie = await TryFetchJikanMovieMetaAsync(httpClient, cleanTitle, logger, cancellationToken).ConfigureAwait(false);
+                    if (jikanMovie != null)
+                    {
+                        SeriesCache[cacheKey] = (DateTime.UtcNow, jikanMovie);
+                        return jikanMovie;
+                    }
+                }
+
                 if (!expectMovie)
                 {
                     var fallbackEps = new Dictionary<int, EnrichedEpisodeMeta>();
@@ -338,6 +351,11 @@ internal static class ConsumetMetadataEnricher
 
             if (!isMovie && !expectMovie)
             {
+                if (targetSeason > 1 && aniZipSeason == 1)
+                {
+                    episodes.Clear();
+                }
+
                 await ConsumetEpisodeFallbackEnricher.EnrichMissingEpisodesAsync(
                     httpClient,
                     episodes,
@@ -488,7 +506,7 @@ internal static class ConsumetMetadataEnricher
 
     private static async Task TryDownloadAsync(HttpClient httpClient, string? url, string destPath, ILogger logger, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(url) || File.Exists(destPath))
+        if (string.IsNullOrWhiteSpace(url) || (File.Exists(destPath) && new FileInfo(destPath).Length > 512))
         {
             return;
         }
@@ -608,6 +626,70 @@ internal static class ConsumetMetadataEnricher
         }
 
         return ConsumetEpisodeFallbackEnricher.SelectBestAniListCandidate(mediaArray, search, preferredYear, expectMovie);
+    }
+
+    private static async Task<EnrichedSeriesMeta?> TryFetchJikanMovieMetaAsync(
+        HttpClient httpClient,
+        string searchTitle,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            using var resp = await httpClient.GetAsync($"https://api.jikan.moe/v4/anime?q={Uri.EscapeDataString(searchTitle)}&type=movie&limit=5", cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
+            if (!doc.RootElement.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            foreach (var item in dataEl.EnumerateArray())
+            {
+                var title = GetStr(item, "title_english") ?? GetStr(item, "title") ?? searchTitle;
+                var plot = CleanDescription(GetStr(item, "synopsis"));
+                string? posterUrl = null;
+                if (item.TryGetProperty("images", out var imgs) &&
+                    imgs.TryGetProperty("jpg", out var jpg))
+                {
+                    posterUrl = GetStr(jpg, "large_image_url") ?? GetStr(jpg, "image_url");
+                }
+
+                int? year = item.TryGetProperty("year", out var yEl) && yEl.TryGetInt32(out var yv) && yv > 1900 ? yv : null;
+                double? score = item.TryGetProperty("score", out var sEl) && sEl.TryGetDouble(out var sc) && sc > 0 ? Math.Round(sc, 1) : null;
+                if (!string.IsNullOrWhiteSpace(posterUrl) || !string.IsNullOrWhiteSpace(plot))
+                {
+                    return new EnrichedSeriesMeta(
+                        title,
+                        GetStr(item, "title_japanese"),
+                        plot,
+                        null,
+                        score,
+                        Array.Empty<string>(),
+                        posterUrl,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new Dictionary<int, EnrichedEpisodeMeta>(),
+                        IsMovie: true,
+                        Format: "MOVIE",
+                        Year: year);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Jikan movie fallback failed for {Title}", searchTitle);
+        }
+
+        return null;
     }
 
     private static string? GetStr(JsonElement el, string prop) =>

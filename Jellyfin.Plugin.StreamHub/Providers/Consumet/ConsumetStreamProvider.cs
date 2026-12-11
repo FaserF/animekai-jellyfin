@@ -126,11 +126,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     return;
                 }
 
-                // Permanent blocklist filter
+                // Permanent blocklist filter (always enforced, even if previously subscribed)
                 var excludedTokens = (config.ConsumetExcludedShows ?? string.Empty)
                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (!subscribedSet.Contains(showSlug) &&
-                    excludedTokens.Any(tok => showSlug.Contains(tok, StringComparison.OrdinalIgnoreCase)))
+                if (excludedTokens.Any(tok => showSlug.Contains(tok, StringComparison.OrdinalIgnoreCase)))
                 {
                     _logger.LogInformation("Skipping excluded show slug {Slug} (matched ConsumetExcludedShows).", showSlug);
                     return;
@@ -197,9 +196,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     }
 
                     var rawShowTitle = StripCrypticHexSuffix(info.GetPrimaryTitle());
-                    if (!subscribedSet.Contains(showSlug) &&
-                        (excludedTokens.Any(tok => rawShowTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)) ||
-                         IsDismissedByAnyUser(rawShowTitle)))
+                    if (excludedTokens.Any(tok => rawShowTitle.Contains(tok, StringComparison.OrdinalIgnoreCase)) ||
+                        (!subscribedSet.Contains(showSlug) && IsDismissedByAnyUser(rawShowTitle)))
                     {
                         _logger.LogInformation("Skipping excluded/dismissed show {Title} ({Slug}).", rawShowTitle, showSlug);
                         return;
@@ -213,7 +211,8 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         null,
                         (strmPath, epId) => ResolveOrReadEpisodeUrlAsync(strmPath, epId, baseUrl, provider, config.PublicServerUrl, cancellationToken),
                         _logger,
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        _httpClient).ConfigureAwait(false);
                     if (specialSynced >= 0)
                     {
                         Interlocked.Add(ref totalSynced, specialSynced);
@@ -293,11 +292,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         }
 
                         var txt = File.ReadAllText(nfo);
+                        var isTvShow = Path.GetFileName(nfo).Equals("tvshow.nfo", StringComparison.OrdinalIgnoreCase);
                         return string.IsNullOrWhiteSpace(txt) ||
                                txt.Contains("Streamed via ", StringComparison.OrdinalIgnoreCase) ||
                                txt.Contains("<plot />", StringComparison.OrdinalIgnoreCase) ||
                                txt.Contains("<plot></plot>", StringComparison.OrdinalIgnoreCase) ||
                                txt.Contains("<lockdata>false</lockdata>", StringComparison.OrdinalIgnoreCase) ||
+                               (isTvShow && !txt.Contains("<year>", StringComparison.OrdinalIgnoreCase)) ||
                                (!txt.Contains("<imdbid>", StringComparison.OrdinalIgnoreCase) &&
                                 !txt.Contains("<imdb_id>", StringComparison.OrdinalIgnoreCase) &&
                                 !txt.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase) &&
@@ -332,7 +333,9 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                                 txt.Contains("<lockdata>false</lockdata>", StringComparison.OrdinalIgnoreCase) ||
                                 txt.Contains("<plot />", StringComparison.OrdinalIgnoreCase) ||
                                 txt.Contains("<plot></plot>", StringComparison.OrdinalIgnoreCase) ||
-                                !txt.Contains("<title>", StringComparison.OrdinalIgnoreCase))
+                                !txt.Contains("<title>", StringComparison.OrdinalIgnoreCase) ||
+                                System.Text.RegularExpressions.Regex.IsMatch(txt, @"<title>\s*(?:Episode|Folge)\s+\d+\s*</title>", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+                                (sNum >= 1 && txt.Contains("<episode>0</episode>", StringComparison.OrdinalIgnoreCase)))
                             {
                                 return true;
                             }
@@ -490,7 +493,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     {
                         var content = isMovie
                             ? AnimeStorageLinker.BuildMovieNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year, enriched?.RuntimeMinutes)
-                            : AnimeStorageLinker.BuildTvShowNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.TvdbId, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId);
+                            : AnimeStorageLinker.BuildTvShowNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.TvdbId, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year);
                         await AnimeStorageLinker.WriteIfChangedAsync(nfoPath, content, cancellationToken).ConfigureAwait(false);
                     }
 
@@ -558,7 +561,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                         }
 
                         var epTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title : rawEpTitle;
-                        var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{effectiveEpNum:D2} - {Sanitize(rawEpTitle)}";
+                        var fileNameTitle = AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(rawEpTitle, displayShowTitle) && !string.IsNullOrWhiteSpace(epMeta?.Title)
+                            ? epMeta.Title
+                            : rawEpTitle;
+                        var fileNameBase = $"{safeTitle} - S{seasonNumber:D2}E{effectiveEpNum:D2} - {Sanitize(fileNameTitle)}";
 
                         var strmFile = Path.Combine(writeDir, $"{fileNameBase}.strm");
                         var nfoFile = Path.Combine(writeDir, $"{fileNameBase}.nfo");
@@ -807,6 +813,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
             };
             dubStreams.AddRange(subStreams);
             sources.Add(MakeSource("dub", "English (Dub)", strmUrl, dubStreams));
+            RegisterNextEpisodeForPrefetch(item, strmUrl, cfg);
             return sources;
         }
 
@@ -1244,10 +1251,10 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
 
             var ytMatch = System.Text.RegularExpressions.Regex.Match(nextStrmUrl, @"[?&]ytDub=([^&]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             MkvDualAudioHelper.RegisterNextEpisode(
-                curMatch.Groups[1].Value,
-                curMatch.Groups[2].Value,
-                nextMatch.Groups[1].Value,
-                nextMatch.Groups[2].Value,
+                Uri.UnescapeDataString(curMatch.Groups[1].Value),
+                Uri.UnescapeDataString(curMatch.Groups[2].Value),
+                Uri.UnescapeDataString(nextMatch.Groups[1].Value),
+                Uri.UnescapeDataString(nextMatch.Groups[2].Value),
                 ytMatch.Success ? Uri.UnescapeDataString(ytMatch.Groups[1].Value) : null);
         }
         catch (Exception ex)

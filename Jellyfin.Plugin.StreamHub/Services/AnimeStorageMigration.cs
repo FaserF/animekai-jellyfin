@@ -29,7 +29,8 @@ internal static class AnimeStorageMigration
         EnrichedSeriesMeta? enriched,
         Func<string, string, Task<string?>> resolveEpisodeUrlAsync,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        System.Net.Http.HttpClient? httpClient = null)
     {
         var tvRoots = (libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>())
             .Where(v => string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase))
@@ -65,6 +66,19 @@ internal static class AnimeStorageMigration
         Directory.CreateDirectory(s00Dir);
         var existingNums = AnimeSeasonMapper.GetExistingSpecialEpisodeNumbers(existingDir);
         var showName = Path.GetFileName(existingDir);
+        if (enriched == null && httpClient != null)
+        {
+            var nfoHints = ConsumetEpisodeFallbackEnricher.ReadExistingNfoHints(Path.Combine(existingDir, "tvshow.nfo"));
+            enriched = await ConsumetMetadataEnricher.FetchAsync(
+                httpClient,
+                rawShowTitle,
+                logger,
+                cancellationToken,
+                expectMovie: false,
+                targetSeason: 0,
+                nfoHints: nfoHints).ConfigureAwait(false);
+        }
+
         var synced = 0;
 
         foreach (var ep in info.Episodes ?? new List<ConsumetEpisode>())
@@ -77,14 +91,21 @@ internal static class AnimeStorageMigration
                 continue;
             }
 
-            var epDisplayTitle = rawEpTitle;
+            EnrichedEpisodeMeta? epMeta = null;
+            enriched?.Episodes.TryGetValue(s00Ep, out epMeta);
+            var epDisplayTitle = !string.IsNullOrWhiteSpace(epMeta?.Title) &&
+                                 AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(rawEpTitle, showName)
+                ? epMeta.Title!
+                : (!string.IsNullOrWhiteSpace(epMeta?.Title) ? epMeta.Title! : rawEpTitle);
+            var epPlot = !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? enriched?.Plot);
+            var epThumb = !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? enriched?.PosterUrl ?? info.Image);
             var sBase = $"{SanitizeFile(Regex.Replace(showName, @"\s*\(\d{4}\)\s*$", string.Empty))} - S00E{s00Ep:D2} - {SanitizeFile(epDisplayTitle)}";
             var strmPath = Path.Combine(s00Dir, $"{sBase}.strm");
             var url = await resolveEpisodeUrlAsync(strmPath, ep.Id).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(url))
             {
                 await AnimeStorageLinker.WriteIfChangedAsync(strmPath, url, cancellationToken).ConfigureAwait(false);
-                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(epDisplayTitle, showName, 0, s00Ep, ep.Description, ep.Image ?? info.Image);
+                var epNfo = AnimeStorageLinker.BuildEpisodeNfo(epDisplayTitle, showName, 0, s00Ep, epPlot, epThumb, rating: epMeta?.Rating ?? enriched?.Rating, aired: epMeta?.AirDate);
                 await AnimeStorageLinker.WriteIfChangedAsync(Path.Combine(s00Dir, $"{sBase}.nfo"), epNfo, cancellationToken).ConfigureAwait(false);
                 existingNums.Add(s00Ep);
                 synced++;

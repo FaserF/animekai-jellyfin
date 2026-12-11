@@ -230,4 +230,44 @@ public class EpisodeTitleNfoTests
         Assert.Null(after.AirsBeforeSeason);
         Assert.Equal(2, after.AirsAfterSeason);
     }
+
+    [Fact]
+    public void BuildTvShowNfo_EmitsYearAndPremieredWhenProvided()
+    {
+        var xml = AnimeNfoBuilder.BuildTvShowNfo(
+            "Erased",
+            "Satoru Fujinuma has an ability...",
+            "Boku dake ga Inai Machi",
+            new[] { "Mystery", "Drama" },
+            "A-1 Pictures",
+            null,
+            "303025",
+            "tt5249462",
+            8.5,
+            "65249",
+            year: 2016);
+
+        Assert.Contains("<year>2016</year>", xml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<premiered>2016-01-01</premiered>", xml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<lockdata>true</lockdata>", xml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildTvShowNfo_UnlocksWhenYearIsMissing()
+    {
+        var xml = AnimeNfoBuilder.BuildTvShowNfo(
+            "Erased",
+            "Satoru Fujinuma has an ability...",
+            tvdbId: "303025");
+
+        Assert.DoesNotContain("<year>", xml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<lockdata>false</lockdata>", xml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildSeasonNfo_RespectsLockDataFlag()
+    {
+        var unlocked = AnimeNfoBuilder.BuildSeasonNfo("Specials", 0, "Specials plot", lockData: false);
+        Assert.Contains("<lockdata>false</lockdata>", unlocked, StringComparison.OrdinalIgnoreCase);
+    }
 }

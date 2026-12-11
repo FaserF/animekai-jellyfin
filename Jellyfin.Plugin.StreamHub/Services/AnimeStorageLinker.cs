@@ -394,8 +394,9 @@ internal static class AnimeStorageLinker
         string? tvdbId = null,
         string? imdbId = null,
         double? imdbRating = null,
-        string? tmdbId = null) =>
-        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId, imdbId, imdbRating, tmdbId);
+        string? tmdbId = null,
+        int? year = null) =>
+        AnimeNfoBuilder.BuildTvShowNfo(title, plot, originalTitle, genres, studio, posterUrl, tvdbId, imdbId, imdbRating, tmdbId, year);
 
     internal static string BuildEpisodeNfo(
         string title,
@@ -429,8 +430,8 @@ internal static class AnimeStorageLinker
         int? runtimeMinutes = null) =>
         AnimeNfoBuilder.BuildMovieNfo(title, plot, originalTitle, genres, studio, posterUrl, imdbId, imdbRating, tmdbId, year, runtimeMinutes);
 
-    internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null) =>
-        AnimeNfoBuilder.BuildSeasonNfo(title, seasonNumber, plot);
+    internal static string BuildSeasonNfo(string title, int seasonNumber, string? plot = null, bool lockData = true) =>
+        AnimeNfoBuilder.BuildSeasonNfo(title, seasonNumber, plot, lockData);
 
     internal static async Task SanitizeSpecialsPlacementAsync(
         ILibraryManager libraryManager,

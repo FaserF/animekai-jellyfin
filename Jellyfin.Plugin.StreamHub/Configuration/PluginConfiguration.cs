@@ -408,7 +408,7 @@ public partial class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets a comma-separated blocklist of slugs or title substrings to permanently ignore during auto-sync.
     /// </summary>
-    public string ConsumetExcludedShows { get; set; } = "elf-17,mad-bull-34,megazone-23,take-us-home,pokemon-the-first-movie";
+    public string ConsumetExcludedShows { get; set; } = "elf-17,mad-bull-34,megazone-23";
 
     /// <summary>
     /// Gets or sets the maximum episodes synced per series (0 = unlimited). When &gt; 0, only the newest N episodes are synced.

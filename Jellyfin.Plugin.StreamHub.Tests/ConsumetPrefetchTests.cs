@@ -81,4 +81,25 @@ public class ConsumetPrefetchTests
         var afterSpecial2 = ConsumetStreamProvider.SelectNextPrefetchStrmPath(candidates, curSeason: 0, curNum: 2, curAirsAfterSeason: 1);
         Assert.Equal("/tv/Show/Season 02/Show - S02E01.strm", afterSpecial2);
     }
+
+    [Theory]
+    [InlineData("/data/emby/Movies/Test.mkv", true)]
+    [InlineData("/data/youtube/Channel/Video.mp4", true)]
+    [InlineData("/data/mediathek/Show/Ep1.strm", true)]
+    [InlineData("/data/tv/Masamune/Season 02/Ep1.strm", false)]
+    public void IsExternalPluginLibraryPath_SkipsEmbyYouTubeMediathek(string path, bool expected)
+    {
+        Assert.Equal(expected, Jellyfin.Plugin.StreamHub.Providers.AnimeKaiNfoReader.IsExternalPluginLibraryPath(path));
+    }
+
+    [Fact]
+    public void ConsumetExcludedShows_IsConfigurable()
+    {
+        var cfg = new Jellyfin.Plugin.StreamHub.Configuration.PluginConfiguration
+        {
+            ConsumetExcludedShows = "take-us-home,pokemon"
+        };
+        Assert.Contains("take-us-home", cfg.ConsumetExcludedShows, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("pokemon", cfg.ConsumetExcludedShows, StringComparison.OrdinalIgnoreCase);
+    }
 }
