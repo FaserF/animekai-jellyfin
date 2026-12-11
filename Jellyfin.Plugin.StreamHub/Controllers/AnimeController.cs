@@ -457,38 +457,6 @@ public class AnimeController : ControllerBase
             try { System.IO.File.Delete(cachePath); } catch (IOException) { /* busy */ }
         }
 
-        var remuxTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl);
-        if (Config.EnableNextEpisodePrefetch)
-        {
-            _ = remuxTask.ContinueWith(
-                t =>
-                {
-                    if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrWhiteSpace(t.Result))
-                    {
-                        MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
-                    }
-                },
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
-        try
-        {
-            var completed = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(25), cancellationToken)).ConfigureAwait(false);
-            if (completed == remuxTask)
-            {
-                var readyPath = await remuxTask.ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
-                {
-                    return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return StatusCode(499);
-        }
-
         if (HttpMethods.IsHead(Request.Method))
         {
             Response.ContentType = "video/x-matroska";
@@ -502,13 +470,13 @@ public class AnimeController : ControllerBase
             if (rangeStr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
                 !rangeStr.StartsWith("bytes=0-", StringComparison.OrdinalIgnoreCase))
             {
-                // Wait for background remux to finish so we can serve the exact requested byte range instead of 416 -> 0:00 restart
+                var rangeRemuxTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl);
                 try
                 {
-                    var rangeCompleted = await Task.WhenAny(remuxTask, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken)).ConfigureAwait(false);
-                    if (rangeCompleted == remuxTask)
+                    var rangeCompleted = await Task.WhenAny(rangeRemuxTask, Task.Delay(TimeSpan.FromSeconds(45), cancellationToken)).ConfigureAwait(false);
+                    if (rangeCompleted == rangeRemuxTask)
                     {
-                        var readyPath = await remuxTask.ConfigureAwait(false);
+                        var readyPath = await rangeRemuxTask.ConfigureAwait(false);
                         if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
                         {
                             return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
@@ -525,10 +493,16 @@ public class AnimeController : ControllerBase
             }
         }
 
+        // Stream live immediately with a single ffmpeg process (avoids 25s startup stall and concurrent ffmpeg 429 storms).
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";
         Response.Headers["Accept-Ranges"] = "none";
         await MkvRemuxHelper.StreamConsumetLiveMkvAsync(consumetUrl, provider, episodeId, cat, Response.Body, _logger, cancellationToken, ytDubAudioUrl).ConfigureAwait(false);
+        if (Config.EnableNextEpisodePrefetch && !cancellationToken.IsCancellationRequested)
+        {
+            MkvDualAudioHelper.ScheduleNextEpisodePrefetch(consumetUrl, provider, episodeId, cat, ytBase, _logger);
+        }
+
         return new EmptyResult();
     }
 

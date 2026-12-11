@@ -407,14 +407,14 @@ internal static class MkvRemuxHelper
         psi.ArgumentList.Add(isPipe ? "1500000" : "5000000");
         psi.ArgumentList.Add("-probesize");
         psi.ArgumentList.Add(isPipe ? "1500000" : "5000000");
-        foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504", "-reconnect_delay_max", "5", "-rw_timeout", "30000000", "-i", streamUrl })
+        foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "500,503,504", "-reconnect_delay_max", "2", "-rw_timeout", "15000000", "-i", streamUrl })
         {
             psi.ArgumentList.Add(opt);
         }
         var hasAltAudio = !string.IsNullOrWhiteSpace(altAudioUrl);
         if (hasAltAudio)
         {
-            foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504", "-reconnect_delay_max", "5", "-rw_timeout", "30000000", "-i", altAudioUrl! })
+            foreach (var opt in new[] { "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "500,503,504", "-reconnect_delay_max", "2", "-rw_timeout", "15000000", "-i", altAudioUrl! })
             {
                 psi.ArgumentList.Add(opt);
             }
