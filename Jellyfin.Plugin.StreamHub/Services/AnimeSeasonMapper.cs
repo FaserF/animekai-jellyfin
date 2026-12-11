@@ -39,6 +39,15 @@ internal static class AnimeSeasonMapper
             return ("Rascal does not dream of bunny girl senpai", 2, 0, false);
         }
 
+        // Season N Episode 0 (e.g. Mushoku Tensei Season 2 Episode 0: Guardian Fitz) belongs to Season N, not Season 00
+        var seasonEp0Match = Regex.Match(rawTitle, @"^(?<base>.+?)(?::\s*|\s+)Season\s+(?<num>\d+)\s+Episode\s+0\b", RegexOptions.IgnoreCase);
+        if (seasonEp0Match.Success && int.TryParse(seasonEp0Match.Groups["num"].Value, out var sEp0Num))
+        {
+            var baseTitle = MatchExistingFolderName(seasonEp0Match.Groups["base"].Value.Trim(), existingTvRoots)
+                ?? seasonEp0Match.Groups["base"].Value.Trim();
+            return (baseTitle, sEp0Num, 0, false);
+        }
+
         // 1. Dynamic Special / OVA / OAD / short parent-prefixed bonus ONA detection
         var isShortParentBonus = !string.IsNullOrWhiteSpace(enriched?.ParentSeriesTitle) &&
                                  enriched.RuntimeMinutes is > 0 and <= 12 &&
