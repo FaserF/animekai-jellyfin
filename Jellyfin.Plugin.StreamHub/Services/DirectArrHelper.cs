@@ -14,10 +14,10 @@ namespace Jellyfin.Plugin.StreamHub.Services;
 /// </summary>
 internal static class DirectArrHelper
 {
-    public static string BuildSignedDirectAnimeUrl(PluginConfiguration config, int aniListId, decimal episodeNumber)
+    public static string BuildSignedDirectAnimeUrl(PluginConfiguration config, int aniListId, decimal episodeNumber, string? publicBaseOverride = null)
     {
-        var pubBase = ResolvePublicBase(config);
-        var exp = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var pubBase = !string.IsNullOrWhiteSpace(publicBaseOverride) ? publicBaseOverride.TrimEnd('/') : ResolvePublicBase(config);
+        var exp = DateTimeOffset.UtcNow.AddYears(10).ToUnixTimeSeconds();
         var epStr = episodeNumber.ToString(CultureInfo.InvariantCulture);
         var idStr = aniListId.ToString(CultureInfo.InvariantCulture);
         var path = $"/StreamHub/DirectStream/anime?aniListId={aniListId}&ep={Uri.EscapeDataString(epStr)}";
@@ -30,10 +30,10 @@ internal static class DirectArrHelper
         return $"{pubBase}{path}&exp={exp}&sig={sig}";
     }
 
-    public static string BuildSignedDirectFilmUrl(PluginConfiguration config, int tmdbId, bool isMovie, int season, int episodeNumber)
+    public static string BuildSignedDirectFilmUrl(PluginConfiguration config, int tmdbId, bool isMovie, int season, int episodeNumber, string? publicBaseOverride = null)
     {
-        var pubBase = ResolvePublicBase(config);
-        var exp = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var pubBase = !string.IsNullOrWhiteSpace(publicBaseOverride) ? publicBaseOverride.TrimEnd('/') : ResolvePublicBase(config);
+        var exp = DateTimeOffset.UtcNow.AddYears(10).ToUnixTimeSeconds();
         var kind = isMovie ? "movie" : "tv";
         var epKey = isMovie ? "movie" : $"{season}:{episodeNumber}";
         var idStr = tmdbId.ToString(CultureInfo.InvariantCulture);

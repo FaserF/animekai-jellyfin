@@ -726,6 +726,8 @@
                             <button id="btnWarmCatalogCache" type="button" is="emby-button" class="raised"><span>Warm Catalog Cache</span></button>
                             <button id="btnClearCatalogCache" type="button" is="emby-button" class="raised"><span>Clear Catalog Cache</span></button>
                             <button id="btnClearSearchHistory" type="button" is="emby-button" class="raised"><span>Clear Search History</span></button>
+                            <button id="btnMigrateConsumetDirectDry" type="button" is="emby-button" class="raised"><span>Audit Consumet &rarr; Direct (Dry Run)</span></button>
+                            <button id="btnMigrateConsumetDirectExec" type="button" is="emby-button" class="raised"><span>Convert Eligible Consumet &rarr; Direct</span></button>
                         </div>
                         <div id="streamingActionStatus" class="fieldDescription" style="margin-top:8px;"></div>
                     </div>
@@ -1761,6 +1763,21 @@
                 page.querySelector("#btnClearSearchHistory").addEventListener("click", function () {
                     runStreamingAction("POST", "StreamHub/SearchResults/Clear", "Search history clear");
                 });
+                function runDirectMigration(dryRun) {
+                    var statusEl = page.querySelector("#streamingActionStatus");
+                    statusEl.innerText = (dryRun ? "Auditing" : "Converting") + " Consumet .strm files...";
+                    ApiClient.ajax({
+                        type: "POST",
+                        url: ApiClient.getUrl("StreamHub/Migration/ConsumetToDirect?dryRun=" + (dryRun ? "true" : "false")),
+                        dataType: "json"
+                    }).then(function (rep) {
+                        statusEl.innerText = "Scanned: " + rep.ScannedConsumetFiles + ", " + (dryRun ? "Eligible: " : "Converted: ") + rep.ConvertedFiles + ", Kept on Consumet: " + rep.KeptConsumetFiles;
+                    }).catch(function (err) {
+                        statusEl.innerText = "Migration failed: " + ((err && err.message) || "error");
+                    });
+                }
+                page.querySelector("#btnMigrateConsumetDirectDry").addEventListener("click", function () { runDirectMigration(true); });
+                page.querySelector("#btnMigrateConsumetDirectExec").addEventListener("click", function () { runDirectMigration(false); });
             });
         </script>
     </div>

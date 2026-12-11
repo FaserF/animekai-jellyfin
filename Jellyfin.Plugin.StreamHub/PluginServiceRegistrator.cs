@@ -129,6 +129,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         });
         serviceCollection.AddSingleton<AnimeDownloadEmulationService>();
         serviceCollection.AddSingleton<StreamRequestService>();
+        serviceCollection.AddSingleton<DirectStrmMigrationService>();
         serviceCollection.AddHttpClient<AnimeRcloneMigrationService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(60);

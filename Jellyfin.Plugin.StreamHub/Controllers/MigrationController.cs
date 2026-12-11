@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamHub.Configuration;
 using Jellyfin.Plugin.StreamHub.Models;
 using Jellyfin.Plugin.StreamHub.Services;
 using MediaBrowser.Common.Api;
@@ -22,14 +23,19 @@ namespace Jellyfin.Plugin.StreamHub.Controllers;
 public class MigrationController : ControllerBase
 {
     private readonly AnimeRcloneMigrationService _migrationService;
+    private readonly DirectStrmMigrationService _directStrmMigration;
     private readonly ILogger<MigrationController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MigrationController"/> class.
     /// </summary>
-    public MigrationController(AnimeRcloneMigrationService migrationService, ILogger<MigrationController> logger)
+    public MigrationController(
+        AnimeRcloneMigrationService migrationService,
+        DirectStrmMigrationService directStrmMigration,
+        ILogger<MigrationController> logger)
     {
         _migrationService = migrationService;
+        _directStrmMigration = directStrmMigration;
         _logger = logger;
     }
 
@@ -57,6 +63,17 @@ public class MigrationController : ControllerBase
     {
         var report = _migrationService.GetLatestReport();
         return report == null ? NotFound(new { Message = "No migration report available yet. Run DryRun first." }) : Ok(report);
+    }
+
+    [HttpPost("ConsumetToDirect")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<DirectMigrationReport>> MigrateConsumetToDirect(
+        [FromQuery] bool dryRun = true,
+        CancellationToken cancellationToken = default)
+    {
+        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var report = await _directStrmMigration.MigrateConsumetToDirectAsync(cfg, dryRun, cancellationToken).ConfigureAwait(false);
+        return Ok(report);
     }
 
     /// <summary>

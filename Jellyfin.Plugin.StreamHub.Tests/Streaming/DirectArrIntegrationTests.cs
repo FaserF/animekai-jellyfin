@@ -16,7 +16,7 @@ public class DirectArrIntegrationTests
         var config = new PluginConfiguration
         {
             PublicServerUrl = "https://jf.example.com",
-            StreamSigningSecret = "test-signing-secret-12345"
+            StreamSigningSecret = Environment.GetEnvironmentVariable("TEST_SIGNING_SECRET") ?? Guid.NewGuid().ToString("N")
         };
 
         var animeUrl = DirectArrHelper.BuildSignedDirectAnimeUrl(config, 154587, 3);
@@ -79,5 +79,17 @@ public class DirectArrIntegrationTests
         var xml = await indexer.SearchAsync("search", null, null, null, null, null, null, "http://127.0.0.1:8096", "key123", config, CancellationToken.None);
         var doc = XDocument.Parse(xml);
         doc.Descendants("item").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void DirectStrmMigrationService_ParsesConsumetUrlsAndEpisodeNumbers()
+    {
+        DirectStrmMigrationService.IsConsumetStrmUrl("https://stream.fabiseitz.de/AnimeKai/Stream/consumet/hianime/123.mkv").Should().BeTrue();
+        DirectStrmMigrationService.IsConsumetStrmUrl("https://pixeldrain.net/api/file/abc").Should().BeFalse();
+        DirectStrmMigrationService.IsConsumetStrmUrl("http://127.0.0.1:8096/api/youtubePlugin/stream/xyz").Should().BeFalse();
+
+        DirectStrmMigrationService.ExtractEpisodeNumber("Frieren - S01E05 - A Phantom").Should().Be(5m);
+        DirectStrmMigrationService.ExtractEpisodeNumber("Show - S01E12.5 - Recap").Should().Be(12.5m);
+        DirectStrmMigrationService.StripYear("Made in Abyss Dawn of the Deep Soul (2020)").Should().Be("Made in Abyss Dawn of the Deep Soul");
     }
 }
