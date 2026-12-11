@@ -266,6 +266,9 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
         return media;
     }
 
+    private static bool IsTicketOwnerAllowed(Guid userId) =>
+        userId == Guid.Empty ? StreamingRuntime.Config.EnableStreamingChannels : StreamingRuntime.Allows(userId);
+
     private Ticket? Authorized(HttpContext context, string id)
     {
         var address = context.Connection.RemoteIpAddress;
@@ -276,7 +279,7 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
                 Encoding.UTF8.GetBytes(TicketSecret(id)))
             && tickets.TryGetValue(id, out var ticket)
             && ticket.Expires > DateTime.UtcNow
-            && StreamingRuntime.Allows(ticket.UserId)
+            && IsTicketOwnerAllowed(ticket.UserId)
             && ticket.Live()
             ? Use(ticket)
             : null;
@@ -322,7 +325,7 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
         {
             songs.Warm(song);
             context.Response.Headers.CacheControl = "no-store";
-            if (await songs.ServeAsync(context, song, range, () => StreamingRuntime.Allows(ticket.UserId) && ticket.Live()))
+            if (await songs.ServeAsync(context, song, range, () => IsTicketOwnerAllowed(ticket.UserId) && ticket.Live()))
             {
                 return;
             }
@@ -368,7 +371,7 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
 
         if (video.Ticket is { } local
             && songs.Kept(local.TrackId) == local.Container
-            && await songs.ServeAsync(context, local, range, () => StreamingRuntime.Allows(ticket.UserId) && ticket.Live()))
+            && await songs.ServeAsync(context, local, range, () => IsTicketOwnerAllowed(ticket.UserId) && ticket.Live()))
         {
             return;
         }
@@ -456,7 +459,7 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
             || !tickets.TryGetValue(id, out var ticket)
             || ticket.Expires <= DateTime.UtcNow
             || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(ticket.SubtitleKey))
-            || !StreamingRuntime.Allows(ticket.UserId)
+            || !IsTicketOwnerAllowed(ticket.UserId)
             || !ticket.Live()
             || ticket.First.Subtitles is not { } subtitles
             || index < 0
@@ -588,7 +591,7 @@ public sealed class StreamRelay(IServerApplicationHost host, SafeHttp http, IMed
                 }
 
                 first = false;
-                if (!StreamingRuntime.Allows(ticket.UserId) || !ticket.Live())
+                if (!IsTicketOwnerAllowed(ticket.UserId) || !ticket.Live())
                 {
                     break;
                 }

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Web;
 using System.Xml.Linq;
 using Jellyfin.Plugin.StreamHub.Configuration;
+using Jellyfin.Plugin.StreamHub.Features.Streaming;
 using Jellyfin.Plugin.StreamHub.Providers.Consumet;
 using Jellyfin.Plugin.StreamHub.Providers.Movies;
 using MediathekView.Api.External;
@@ -33,6 +34,8 @@ public class NewznabIndexerService
     private readonly MovieTvConsumetClient? _movieTvClient;
     private readonly IMediathekViewApiClient? _mediathekClient;
     private readonly StreamRequestService? _requestService;
+    private readonly AniListCatalog? _aniListCatalog;
+    private readonly TmdbCatalog? _tmdbCatalog;
     private readonly ILogger<NewznabIndexerService> _logger;
 
     /// <summary>
@@ -43,13 +46,17 @@ public class NewznabIndexerService
         ILogger<NewznabIndexerService> logger,
         MovieTvConsumetClient? movieTvClient = null,
         IMediathekViewApiClient? mediathekClient = null,
-        StreamRequestService? requestService = null)
+        StreamRequestService? requestService = null,
+        AniListCatalog? aniListCatalog = null,
+        TmdbCatalog? tmdbCatalog = null)
     {
         _httpClient = httpClient;
         _logger = logger;
         _movieTvClient = movieTvClient;
         _mediathekClient = mediathekClient;
         _requestService = requestService;
+        _aniListCatalog = aniListCatalog;
+        _tmdbCatalog = tmdbCatalog;
     }
 
     /// <summary>
@@ -141,12 +148,22 @@ public class NewznabIndexerService
                 items.Add(BuildRssItem(releaseTitle, downloadUrl, token, cat, 1, 1, tvdbId, imdbId, tmdbId));
             }
         }
-        else if (!string.IsNullOrWhiteSpace(config.ConsumetApiUrl))
+        else
         {
+            // Prefer native zero-proxy Direct Anime (AniList) & Direct Movies/TV (TMDB) providers first.
+            var directItems = await DirectArrHelper.SearchDirectNewznabItemsAsync(
+                isMovie, resolvedQuery ?? string.Empty, tvdbId, imdbId, tmdbId, season, episode,
+                requestBaseUrl, apiKey, config, _aniListCatalog, _tmdbCatalog, BuildRssItem, _logger, cancellationToken).ConfigureAwait(false);
+            items.AddRange(directItems);
+
             using var animeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             animeCts.CancelAfter(TimeSpan.FromSeconds(25));
             var animeTask = Task.Run(async () =>
             {
+                if (string.IsNullOrWhiteSpace(config.ConsumetApiUrl) || string.IsNullOrWhiteSpace(resolvedQuery))
+                {
+                    return Array.Empty<(ConsumetSearchItem show, ConsumetAnimeInfo? info)>();
+                }
                 try
                 {
                     var rawResults = await SearchConsumetAsync(resolvedQuery, config, animeCts.Token).ConfigureAwait(false);
@@ -174,7 +191,7 @@ public class NewznabIndexerService
 
             var mtTask = Task.Run(async () =>
             {
-                if (_movieTvClient == null || !((isMovie && config.EnableMoviesProvider) || (!isMovie && config.EnableTvProvider)))
+                if (_movieTvClient == null || string.IsNullOrWhiteSpace(resolvedQuery) || !((isMovie && config.EnableMoviesProvider) || (!isMovie && config.EnableTvProvider)))
                 {
                     return new List<(MovieSearchResult r, MovieMediaInfo? info)>();
                 }
@@ -359,7 +376,7 @@ public class NewznabIndexerService
                     _logger.LogDebug(ex, "Mediathek Newznab search failed for '{Query}'", resolvedQuery);
                 }
             }
-            if (items.Count == 0 && !string.IsNullOrWhiteSpace(resolvedQuery) && config.EnableConsumet)
+            if (items.Count == 0 && !string.IsNullOrWhiteSpace(resolvedQuery) && (config.EnableConsumet || config.Streaming.EnableStreamingChannels))
             {
                 int? parsedTmdb = int.TryParse(tmdbId, out var tid) ? tid : null;
                 _requestService?.RememberUpcomingRequest(resolvedQuery, parsedTmdb, "Newznab/Arr");

@@ -21,6 +21,7 @@ public sealed class DirectStreamController(
     SourceRegistry animeSources,
     TmdbCatalog tmdb,
     FilmSources filmSources,
+    StreamRelay relay,
     ILogger<DirectStreamController> logger) : ControllerBase
 {
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -52,6 +53,8 @@ public sealed class DirectStreamController(
         var anime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
         var siteMatches = await animeSources.SearchAsync(anime, cancellationToken).ConfigureAwait(false);
         ResolvedVideo? resolved = null;
+        string? resolvedSiteId = null;
+        string? resolvedEpKey = null;
         foreach (var match in siteMatches)
         {
             if (match.Titles.Count == 0)
@@ -74,6 +77,8 @@ public sealed class DirectStreamController(
                 resolved = playback.Videos.FirstOrDefault();
                 if (resolved is not null)
                 {
+                    resolvedSiteId = match.Id;
+                    resolvedEpKey = playback.Key;
                     break;
                 }
             }
@@ -83,14 +88,19 @@ public sealed class DirectStreamController(
             }
         }
 
-        if (resolved is null)
+        if (resolved is null || resolvedSiteId is null || resolvedEpKey is null)
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             await Response.WriteAsync("No playable stream found across enabled direct anime sources.", cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await PipeVideoViaFfmpegAsync(resolved, cancellationToken).ConfigureAwait(false);
+        var ticket = relay.Create(
+            Guid.Empty,
+            resolved,
+            ct => animeSources.ResolveAsync(resolvedEpKey, ct),
+            () => Config.Streaming.EnableStreamingChannels && SourceRegistry.AnyEnabled);
+        await PipeVideoViaFfmpegAsync(ticket, resolved, $"anime:{aniListId}:ep{ep} via {resolvedSiteId}", cancellationToken).ConfigureAwait(false);
     }
 
     [HttpGet("film")]
@@ -136,7 +146,13 @@ public sealed class DirectStreamController(
             return;
         }
 
-        await PipeVideoViaFfmpegAsync(resolved, cancellationToken).ConfigureAwait(false);
+        var ticket = relay.Create(
+            Guid.Empty,
+            resolved,
+            async ct => (await filmSources.ResolveAllAsync(film, filmKind == FilmKind.Tv ? season : null, filmKind == FilmKind.Tv ? ep : null, ct).ConfigureAwait(false)).SelectMany(v => v.Videos).ToArray(),
+            () => Config.Streaming.EnableStreamingChannels && FilmChannel.IsAvailable,
+            filmQuality: true);
+        await PipeVideoViaFfmpegAsync(ticket, resolved, $"film:{tmdbId}:{epKey}", cancellationToken).ConfigureAwait(false);
     }
 
     internal static string SignPayload(PluginConfiguration config, string provider, string episodeId, string mediaId, long exp)
@@ -146,35 +162,33 @@ public sealed class DirectStreamController(
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
-    private async Task PipeVideoViaFfmpegAsync(ResolvedVideo resolved, CancellationToken cancellationToken)
+    private async Task PipeVideoViaFfmpegAsync(Playback ticket, ResolvedVideo resolved, string label, CancellationToken cancellationToken)
     {
         var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
         var args = new List<string>
         {
             "-nostdin", "-hide_banner", "-loglevel", "warning",
-            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"
+            "-fflags", "+genpts",
+            "-user_agent", ticket.Secret,
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+            "-i", ticket.Url
         };
 
-        if (resolved.Headers.Count > 0)
+        var subs = resolved.Subtitles ?? [];
+        var subUrls = ticket.Subtitles.Take(8).ToList();
+        foreach (var subUrl in subUrls)
         {
-            var headerBlock = string.Join("\r\n", resolved.Headers.Select(kv => $"{kv.Key}: {kv.Value}")) + "\r\n";
-            args.AddRange(["-headers", headerBlock]);
-        }
-
-        args.AddRange(["-i", resolved.Url.ToString()]);
-        var subs = (resolved.Subtitles ?? []).Where(s => s.Url is not null).Take(8).ToList();
-        foreach (var sub in subs)
-        {
-            args.AddRange(["-i", sub.Url.ToString()]);
+            args.AddRange(["-i", subUrl]);
         }
 
         args.AddRange(["-map", "0:v:0?", "-map", "0:a?"]);
-        for (var i = 0; i < subs.Count; i++)
+        for (var i = 0; i < subUrls.Count; i++)
         {
-            args.AddRange(["-map", $"{i + 1}:s:0?", $"-metadata:s:s:{i}", $"title={subs[i].Label}", $"-metadata:s:s:{i}", $"language={subs[i].Language}"]);
+            var meta = i < subs.Count ? subs[i] : null;
+            args.AddRange(["-map", $"{i + 1}:s:0?", $"-metadata:s:s:{i}", $"title={meta?.Label ?? "Subtitles"}", $"-metadata:s:s:{i}", $"language={meta?.Language ?? "eng"}"]);
         }
 
-        args.AddRange(["-c:v", "copy", "-c:a", "copy", "-c:s", "srt", "-f", "matroska", "pipe:1"]);
+        args.AddRange(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "srt", "-f", "matroska", "pipe:1"]);
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";
@@ -196,6 +210,7 @@ public sealed class DirectStreamController(
         }
 
         proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
             await proc.StandardOutput.BaseStream.CopyToAsync(Response.Body, cancellationToken).ConfigureAwait(false);
@@ -214,6 +229,19 @@ public sealed class DirectStreamController(
                 catch (InvalidOperationException)
                 {
                 }
+            }
+
+            try
+            {
+                await proc.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
+                if (proc.ExitCode != 0 && !string.IsNullOrWhiteSpace(stderr) && !cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogWarning("DirectStream ffmpeg exited {Code} for {Label}: {Stderr}", proc.ExitCode, label, stderr);
+                }
+            }
+            catch (Exception)
+            {
             }
         }
     }
