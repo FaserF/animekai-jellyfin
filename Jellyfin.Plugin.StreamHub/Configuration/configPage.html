@@ -767,6 +767,7 @@
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterGraphSenderUpn">Sender Mailbox UPN</label><input id="txtNewsletterGraphSenderUpn" type="text" is="emby-input" placeholder="jellyfin@domain.com" /></div>
                         <h3>Email Template &amp; Reusable Variables</h3>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailTitle">Email Title</label><input id="txtNewsletterEmailTitle" type="text" is="emby-input" placeholder="Media Highlights" /></div>
+                        <div class="selectContainer"><label class="selectLabel" for="selectNewsletterLanguage">Newsletter Language</label><select is="emby-select" id="selectNewsletterLanguage" class="emby-select-withcolor emby-select"><option value="en">English (Default)</option><option value="de">Deutsch</option></select></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubject">Email Subject Template</label><input id="txtNewsletterEmailSubject" type="text" is="emby-input" placeholder="{{Title}} · {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubtitle">Email Subtitle Template</label><input id="txtNewsletterEmailSubtitle" type="text" is="emby-input" placeholder="New additions from {{PeriodStart}} to {{PeriodEnd}}" /></div>
                         <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCtaLabel">CTA Button Label</label><input id="txtNewsletterCtaLabel" type="text" is="emby-input" placeholder="Discover now" /></div>
@@ -1233,6 +1234,7 @@
                     page.querySelector("#txtNewsletterGraphClientSecret").value = config.NewsletterGraphClientSecret || "";
                     page.querySelector("#txtNewsletterGraphSenderUpn").value = config.NewsletterGraphSenderUpn || "";
                     page.querySelector("#txtNewsletterEmailTitle").value = config.NewsletterEmailTitle || "Media Highlights";
+                    page.querySelector("#selectNewsletterLanguage").value = config.NewsletterLanguage || "en";
                     page.querySelector("#txtNewsletterEmailSubject").value = config.NewsletterEmailSubject || "{{Title}} · {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterEmailSubtitle").value = config.NewsletterEmailSubtitle || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                     page.querySelector("#txtNewsletterCtaLabel").value = config.NewsletterCtaLabel || "Discover now";
@@ -1577,6 +1579,7 @@
                         config.NewsletterGraphClientSecret = page.querySelector("#txtNewsletterGraphClientSecret").value;
                         config.NewsletterGraphSenderUpn = page.querySelector("#txtNewsletterGraphSenderUpn").value.trim();
                         config.NewsletterEmailTitle = page.querySelector("#txtNewsletterEmailTitle").value.trim() || "Media Highlights";
+                        config.NewsletterLanguage = page.querySelector("#selectNewsletterLanguage").value || "en";
                         config.NewsletterEmailSubject = page.querySelector("#txtNewsletterEmailSubject").value.trim() || "{{Title}} · {{PeriodEnd}}";
                         config.NewsletterEmailSubtitle = page.querySelector("#txtNewsletterEmailSubtitle").value.trim() || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
                         config.NewsletterCtaLabel = page.querySelector("#txtNewsletterCtaLabel").value.trim() || "Discover now";

@@ -26,7 +26,8 @@ public class NewsletterTests
             new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc),
             new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc),
             "https://stream.fabiseitz.de",
-            12);
+            12,
+            new Jellyfin.Plugin.StreamHub.Configuration.PluginConfiguration { NewsletterLanguage = "de" });
 
         Assert.Contains("2 neue Filme", html);
         Assert.Contains("Jellyfin: 1 · Emby: 1", html);

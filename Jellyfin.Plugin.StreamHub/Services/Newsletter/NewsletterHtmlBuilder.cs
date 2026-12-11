@@ -70,16 +70,18 @@ internal static class NewsletterHtmlBuilder
         var ctaText = !string.IsNullOrWhiteSpace(config?.NewsletterCtaLabel) ? config!.NewsletterCtaLabel : "Discover now";
         var footerText = !string.IsNullOrWhiteSpace(config?.NewsletterEmailFooterText) ? config!.NewsletterEmailFooterText : "Automated Media Newsletter";
 
+        var isDe = string.Equals(config?.NewsletterLanguage, "de", StringComparison.OrdinalIgnoreCase);
+        var hasEmby = movieEmbyCount > 0 || seriesEmbyCount > 0;
         var moviesSectionSb = new StringBuilder();
         if (movieHighlights.Count > 0)
         {
-            AppendSection(moviesSectionSb, "Film-Highlights", movieHighlights, remainingMovies);
+            AppendSection(moviesSectionSb, isDe ? "Film-Highlights" : "Movie Highlights", movieHighlights, remainingMovies, hasEmby, isDe);
         }
 
         var seriesSectionSb = new StringBuilder();
         if (seriesHighlights.Count > 0)
         {
-            AppendSection(seriesSectionSb, "Serien-Highlights", seriesHighlights, remainingSeries);
+            AppendSection(seriesSectionSb, isDe ? "Serien-Highlights" : "Series Highlights", seriesHighlights, remainingSeries, hasEmby, isDe);
         }
 
         var vars = BuildVarMap(
@@ -152,20 +154,28 @@ internal static class NewsletterHtmlBuilder
 </td></tr>
 """);
 
+        var movieSubHtml = hasEmby
+            ? $"<div class=\"jf-muted\" style=\"font-size:12px;color:#64748b;margin-top:4px;\">Jellyfin: {movieJellyfinCount} · Emby: {movieEmbyCount}</div>"
+            : string.Empty;
+        var seriesSubHtml = hasEmby
+            ? $"<div class=\"jf-muted\" style=\"font-size:12px;color:#64748b;margin-top:4px;\">Jellyfin: {seriesJellyfinCount} · Emby: {seriesEmbyCount}</div>"
+            : string.Empty;
+        var movieCountLabel = isDe ? "neue Filme" : "new movies";
+        var seriesCountLabel = isDe ? "neue Serien" : "new series";
         sb.Append($"""
-<tr><td style="padding:18px 24px;background:#0f172a;border-bottom:1px solid #1f2937;">
+<tr><td style="padding:18px 24px 8px;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr>
       <td width="50%" style="padding:8px;vertical-align:top;">
         <div class="jf-item" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;text-align:center;">
-          <div style="font-size:22px;font-weight:bold;color:#00a4dc;">{movies.Count} neue Filme</div>
-          <div class="jf-muted" style="font-size:12px;color:#64748b;margin-top:4px;">Jellyfin: {movieJellyfinCount} · Emby: {movieEmbyCount}</div>
+          <div style="font-size:22px;font-weight:bold;color:#00a4dc;">{movies.Count} {movieCountLabel}</div>
+          {movieSubHtml}
         </div>
       </td>
       <td width="50%" style="padding:8px;vertical-align:top;">
         <div class="jf-item" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;text-align:center;">
-          <div style="font-size:22px;font-weight:bold;color:#aa5cc3;">{series.Count} neue Serien</div>
-          <div class="jf-muted" style="font-size:12px;color:#64748b;margin-top:4px;">Jellyfin: {seriesJellyfinCount} · Emby: {seriesEmbyCount}</div>
+          <div style="font-size:22px;font-weight:bold;color:#aa5cc3;">{series.Count} {seriesCountLabel}</div>
+          {seriesSubHtml}
         </div>
       </td>
     </tr>
@@ -182,8 +192,10 @@ internal static class NewsletterHtmlBuilder
             : (!string.IsNullOrWhiteSpace(config?.SeerrUrl) && config!.SeerrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
                 ? config.SeerrUrl.Trim()
                 : string.Empty);
+        var seerrPrompt = isDe ? "Fehlt dir ein Film oder eine Serie?" : "Missing a movie or series?";
+        var seerrLinkLabel = isDe ? "Jetzt über Seerr wünschen →" : "Request it on Seerr →";
         var seerrHtml = !string.IsNullOrWhiteSpace(seerrRaw)
-            ? $"<p class=\"jf-text\" style=\"margin:16px 0 0;font-size:13px;color:#334155;\">Fehlt dir ein Film oder eine Serie? <a href=\"{WebUtility.HtmlEncode(seerrRaw.TrimEnd('/'))}\" style=\"color:#00a4dc;font-weight:bold;text-decoration:none;\">Jetzt über Seerr wünschen →</a></p>"
+            ? $"<p class=\"jf-text\" style=\"margin:16px 0 0;font-size:13px;color:#334155;\">{seerrPrompt} <a href=\"{WebUtility.HtmlEncode(seerrRaw.TrimEnd('/'))}\" style=\"color:#00a4dc;font-weight:bold;text-decoration:none;\">{seerrLinkLabel}</a></p>"
             : string.Empty;
         var footerLine = !string.IsNullOrWhiteSpace(resolvedFooter)
             ? $"<p class=\"jf-muted\" style=\"margin:14px 0 0;font-size:11px;color:#64748b;\">{WebUtility.HtmlEncode(resolvedFooter)}</p>"
@@ -347,7 +359,7 @@ internal static class NewsletterHtmlBuilder
             .ToList();
     }
 
-    private static void AppendSection(StringBuilder sb, string heading, IReadOnlyList<NewsletterEntry> items, int remainingCount)
+    private static void AppendSection(StringBuilder sb, string heading, IReadOnlyList<NewsletterEntry> items, int remainingCount, bool showSourceBadge, bool isDe)
     {
         sb.Append($"""
 <tr><td style="padding:20px 24px 8px;">
@@ -362,7 +374,7 @@ internal static class NewsletterHtmlBuilder
                 ? $"<span style=\"background:#334155;color:#fbbf24;padding:2px 6px;border-radius:4px;font-size:11px;margin-left:6px;\">★ {item.Rating.Value.ToString("0.0", GermanCulture)}</span>"
                 : string.Empty;
             var overview = string.IsNullOrWhiteSpace(item.Overview)
-                ? "Keine Beschreibung verfügbar."
+                ? (isDe ? "Keine Beschreibung verfügbar." : "No description available.")
                 : (item.Overview.Length > 200 ? item.Overview[..197] + "..." : item.Overview);
             var link = !string.IsNullOrWhiteSpace(item.MediaUrl) ? WebUtility.HtmlEncode(item.MediaUrl) : "#";
             var posterCell = !string.IsNullOrWhiteSpace(item.PosterUrl)
@@ -375,14 +387,13 @@ internal static class NewsletterHtmlBuilder
       {posterCell}
       <td valign="top" style="padding:12px 14px;">
         <div style="margin-bottom:6px;">
-          <span style="background:{badgeBg};color:#ffffff;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:bold;">{WebUtility.HtmlEncode(item.Source)}</span>
-          <span style="background:#334155;color:#e2e8f0;padding:2px 7px;border-radius:4px;font-size:11px;margin-left:6px;">{WebUtility.HtmlEncode(yearLabel)}</span>
+          {(showSourceBadge ? $"<span style=\"background:{badgeBg};color:#ffffff;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:bold;margin-right:6px;\">{WebUtility.HtmlEncode(item.Source)}</span>" : string.Empty)}<span style="background:#334155;color:#e2e8f0;padding:2px 7px;border-radius:4px;font-size:11px;">{WebUtility.HtmlEncode(yearLabel)}</span>
           {ratingHtml}
         </div>
         <div style="font-size:16px;font-weight:bold;margin-bottom:4px;">
           <a href="{link}" class="jf-title" style="color:#0f172a;text-decoration:none;">{WebUtility.HtmlEncode(item.Title)}</a>
         </div>
-        <div class="jf-muted" style="font-size:12px;color:#64748b;margin-bottom:6px;">Hinzugefügt am {WebUtility.HtmlEncode(addedDe)}</div>
+        <div class="jf-muted" style="font-size:12px;color:#64748b;margin-bottom:6px;">{(isDe ? "Hinzugefügt am" : "Added on")} {WebUtility.HtmlEncode(addedDe)}</div>
         <div class="jf-text" style="font-size:13px;color:#334155;line-height:1.4;">{WebUtility.HtmlEncode(overview)}</div>
       </td>
     </tr>
@@ -392,7 +403,10 @@ internal static class NewsletterHtmlBuilder
 
         if (remainingCount > 0)
         {
-            sb.Append($"<p style=\"margin:4px 0 12px;font-size:13px;color:#9ca3af;text-align:center;\">… sowie {remainingCount} weitere Neuheiten in Jellyfin / Emby.</p>");
+            var moreText = isDe
+                ? $"… sowie {remainingCount} weitere Neuheiten."
+                : $"… and {remainingCount} more additions.";
+            sb.Append($"<p class=\"jf-muted\" style=\"margin:4px 0 12px;font-size:13px;color:#64748b;text-align:center;\">{moreText}</p>");
         }
 
         sb.Append("</td></tr>");

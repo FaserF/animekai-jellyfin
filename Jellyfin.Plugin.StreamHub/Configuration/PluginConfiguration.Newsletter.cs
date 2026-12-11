@@ -117,7 +117,7 @@ public partial class PluginConfiguration
     /// <summary>
     /// Gets or sets the configurable email subject template (supports {{Title}}, {{PeriodStart}}, {{PeriodEnd}}, {{TotalMovies}}, {{TotalSeries}}).
     /// </summary>
-    public string NewsletterEmailSubject { get; set; } = "{{Title}} ({{TotalMovies}} Filme, {{TotalSeries}} Serien) · {{PeriodEnd}}";
+    public string NewsletterEmailSubject { get; set; } = "{{Title}} ({{TotalMovies}} Filme, {{TotalSeries}} Serien) | {{PeriodEnd}}";
 
     /// <summary>
     /// Gets or sets the configurable email heading title.
@@ -138,6 +138,11 @@ public partial class PluginConfiguration
     /// Gets or sets the configurable footer text template.
     /// </summary>
     public string NewsletterEmailFooterText { get; set; } = "Automated Media Newsletter";
+
+    /// <summary>
+    /// Gets or sets the newsletter language ("en" default, or "de").
+    /// </summary>
+    public string NewsletterLanguage { get; set; } = "en";
 
     /// <summary>
     /// Gets or sets the optional public Seerr / Jellyseerr URL shown in the newsletter footer.
