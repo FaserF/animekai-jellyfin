@@ -116,18 +116,39 @@ internal static class NewsletterHtmlBuilder
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
 <title>Media Highlights</title>
+<style>
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  .jf-bg { background-color: #f1f5f9 !important; color: #0f172a !important; }
+  .jf-card { background-color: #ffffff !important; border-color: #e2e8f0 !important; }
+  .jf-item { background-color: #f8fafc !important; border: 1px solid #e2e8f0 !important; }
+  .jf-heading { color: #0f172a !important; border-bottom-color: #e2e8f0 !important; }
+  .jf-title { color: #0f172a !important; }
+  .jf-text { color: #334155 !important; }
+  .jf-muted { color: #64748b !important; }
+  @media (prefers-color-scheme: dark) {
+    .jf-bg { background-color: #0b0e14 !important; color: #e5e7eb !important; }
+    .jf-card { background-color: #141820 !important; border-color: #252b38 !important; }
+    .jf-item { background-color: #1b202b !important; border: 1px solid #2a3140 !important; }
+    .jf-heading { color: #f8fafc !important; border-bottom-color: #252b38 !important; }
+    .jf-title { color: #ffffff !important; }
+    .jf-text { color: #cbd5e1 !important; }
+    .jf-muted { color: #94a3b8 !important; }
+  }
+</style>
 </head>
-<body style="margin:0;padding:0;background:#0b0f19;color:#e5e7eb;font-family:Arial,Helvetica,sans-serif;">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0b0f19;padding:24px 12px;">
+<body class="jf-bg" style="margin:0;padding:0;background-color:#f1f5f9;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+<table role="presentation" class="jf-bg" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:24px 12px;">
 <tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#111827;border-radius:12px;border:1px solid #1f2937;overflow:hidden;">
+<table role="presentation" class="jf-card" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background-color:#ffffff;border-radius:14px;border:1px solid #e2e8f0;overflow:hidden;">
 """);
 
         sb.Append($"""
-<tr><td style="padding:28px 24px 18px;text-align:center;background:linear-gradient(135deg,#0f172a,#1e293b);border-bottom:1px solid #1f2937;">
-  <h1 style="margin:0 0 8px;font-size:24px;color:#38bdf8;">{WebUtility.HtmlEncode(titleText)}</h1>
-  <p style="margin:0;font-size:14px;color:#9ca3af;">{WebUtility.HtmlEncode(resolvedSubtitle)}</p>
+<tr><td style="padding:28px 24px 20px;text-align:center;background:linear-gradient(135deg,#aa5cc3,#00a4dc);">
+  <h1 style="margin:0 0 8px;font-size:24px;color:#ffffff;">{WebUtility.HtmlEncode(titleText)}</h1>
+  <p style="margin:0;font-size:14px;color:#f1f5f9;">{WebUtility.HtmlEncode(resolvedSubtitle)}</p>
 </td></tr>
 """);
 
@@ -317,35 +338,39 @@ internal static class NewsletterHtmlBuilder
     {
         sb.Append($"""
 <tr><td style="padding:20px 24px 8px;">
-  <h2 style="margin:0 0 12px;font-size:18px;color:#f9fafb;border-bottom:1px solid #1f2937;padding-bottom:8px;">{WebUtility.HtmlEncode(heading)}</h2>
+  <h2 class="jf-heading" style="margin:0 0 12px;font-size:18px;color:#0f172a;border-bottom:1px solid #e2e8f0;padding-bottom:8px;">{WebUtility.HtmlEncode(heading)}</h2>
 """);
         foreach (var item in items)
         {
             var yearLabel = item.SubtitleDetail ?? (item.ProductionYear is > 1900 ? item.ProductionYear.Value.ToString(CultureInfo.InvariantCulture) : "k. A.");
             var addedDe = item.AddedUtc.ToLocalTime().ToString("dd.MM.yyyy", GermanCulture);
-            var badgeBg = item.Source.Contains("Emby", StringComparison.OrdinalIgnoreCase) ? "#059669" : "#0284c7";
+            var badgeBg = item.Source.Contains("Emby", StringComparison.OrdinalIgnoreCase) ? "#059669" : "#00a4dc";
             var ratingHtml = item.Rating is > 0
-                ? $"<span style=\"background:#374151;color:#fbbf24;padding:2px 6px;border-radius:4px;font-size:11px;margin-left:6px;\">★ {item.Rating.Value.ToString("0.0", GermanCulture)}</span>"
+                ? $"<span style=\"background:#334155;color:#fbbf24;padding:2px 6px;border-radius:4px;font-size:11px;margin-left:6px;\">★ {item.Rating.Value.ToString("0.0", GermanCulture)}</span>"
                 : string.Empty;
             var overview = string.IsNullOrWhiteSpace(item.Overview)
                 ? "Keine Beschreibung verfügbar."
                 : (item.Overview.Length > 200 ? item.Overview[..197] + "..." : item.Overview);
             var link = !string.IsNullOrWhiteSpace(item.MediaUrl) ? WebUtility.HtmlEncode(item.MediaUrl) : "#";
+            var posterCell = !string.IsNullOrWhiteSpace(item.PosterUrl)
+                ? $"<td width=\"76\" valign=\"top\" style=\"padding:12px 0 12px 12px;\"><a href=\"{link}\"><img src=\"{WebUtility.HtmlEncode(item.PosterUrl)}\" alt=\"{WebUtility.HtmlEncode(item.Title)}\" width=\"64\" height=\"96\" style=\"display:block;border-radius:6px;object-fit:cover;background:#1e293b;\" /></a></td>"
+                : string.Empty;
 
             sb.Append($"""
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#1f2937;border-radius:8px;margin-bottom:12px;">
+  <table role="presentation" class="jf-item" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:12px;">
     <tr>
-      <td style="padding:12px 14px;">
+      {posterCell}
+      <td valign="top" style="padding:12px 14px;">
         <div style="margin-bottom:6px;">
           <span style="background:{badgeBg};color:#ffffff;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:bold;">{WebUtility.HtmlEncode(item.Source)}</span>
-          <span style="background:#374151;color:#d1d5db;padding:2px 7px;border-radius:4px;font-size:11px;margin-left:6px;">{WebUtility.HtmlEncode(yearLabel)}</span>
+          <span style="background:#334155;color:#e2e8f0;padding:2px 7px;border-radius:4px;font-size:11px;margin-left:6px;">{WebUtility.HtmlEncode(yearLabel)}</span>
           {ratingHtml}
         </div>
         <div style="font-size:16px;font-weight:bold;margin-bottom:4px;">
-          <a href="{link}" style="color:#ffffff;text-decoration:none;">{WebUtility.HtmlEncode(item.Title)}</a>
+          <a href="{link}" class="jf-title" style="color:#0f172a;text-decoration:none;">{WebUtility.HtmlEncode(item.Title)}</a>
         </div>
-        <div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">Hinzugefügt am {WebUtility.HtmlEncode(addedDe)}</div>
-        <div style="font-size:13px;color:#d1d5db;line-height:1.4;">{WebUtility.HtmlEncode(overview)}</div>
+        <div class="jf-muted" style="font-size:12px;color:#64748b;margin-bottom:6px;">Hinzugefügt am {WebUtility.HtmlEncode(addedDe)}</div>
+        <div class="jf-text" style="font-size:13px;color:#334155;line-height:1.4;">{WebUtility.HtmlEncode(overview)}</div>
       </td>
     </tr>
   </table>

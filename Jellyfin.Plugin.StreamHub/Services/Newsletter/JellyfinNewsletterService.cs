@@ -167,7 +167,7 @@ public sealed class JellyfinNewsletterService
                 movie.CommunityRating,
                 added,
                 movie.Overview ?? string.Empty,
-                null,
+                BuildPosterUrl(jfUrl, movie.Id),
                 BuildItemUrl(jfUrl, movie.Id),
                 movie.CollectionName));
         }
@@ -244,7 +244,7 @@ public sealed class JellyfinNewsletterService
                 show.CommunityRating,
                 added,
                 show.Overview ?? string.Empty,
-                null,
+                BuildPosterUrl(jfUrl, show.Id),
                 BuildItemUrl(jfUrl, show.Id)));
         }
 
@@ -435,7 +435,10 @@ public sealed class JellyfinNewsletterService
         {
             From = new MailAddress(string.IsNullOrWhiteSpace(config.NewsletterSenderEmail) ? "hermes@fabiseitz.de" : config.NewsletterSenderEmail),
             Subject = subject,
+            SubjectEncoding = Encoding.UTF8,
             Body = htmlBody,
+            BodyEncoding = Encoding.UTF8,
+            HeadersEncoding = Encoding.UTF8,
             IsBodyHtml = true
         };
         foreach (var r in recipients)
@@ -462,6 +465,9 @@ public sealed class JellyfinNewsletterService
 
     private static string? BuildItemUrl(string? jfUrl, Guid id) =>
         string.IsNullOrWhiteSpace(jfUrl) ? null : $"{jfUrl}/web/#/details?id={id:N}";
+
+    private static string? BuildPosterUrl(string? jfUrl, Guid id) =>
+        string.IsNullOrWhiteSpace(jfUrl) ? null : $"{jfUrl}/Items/{id:N}/Images/Primary?maxWidth=300&quality=90";
 
     private static List<string> SplitCsv(string? csv) =>
         (csv ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();

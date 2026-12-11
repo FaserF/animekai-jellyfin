@@ -117,7 +117,7 @@ public partial class PluginConfiguration
     /// <summary>
     /// Gets or sets the configurable email subject template (supports {{Title}}, {{PeriodStart}}, {{PeriodEnd}}, {{TotalMovies}}, {{TotalSeries}}).
     /// </summary>
-    public string NewsletterEmailSubject { get; set; } = "{{Title}} · {{PeriodEnd}}";
+    public string NewsletterEmailSubject { get; set; } = "{{Title}} ({{TotalMovies}} Filme, {{TotalSeries}} Serien) · {{PeriodEnd}}";
 
     /// <summary>
     /// Gets or sets the configurable email heading title.
