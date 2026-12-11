@@ -93,7 +93,9 @@ internal static class MkvRemuxHelper
             var (streamUrl, altAudioUrl, durationSeconds, subs, bestVideoIdx, audioTracks, effectiveCat) = resolved.Value;
             var isYtDub = !string.IsNullOrWhiteSpace(ytDubAudioUrl);
             var finalAltAudio = isYtDub ? ytDubAudioUrl : altAudioUrl;
-            var psi = BuildFfmpegProcessStartInfo(streamUrl, finalAltAudio, effectiveCat, subs, bestVideoIdx, audioTracks, "pipe:1", isPipe: true, isYtDub: isYtDub);
+            // Sparse subtitle streams make ffprobe (Jellyfin's analyzeduration 200M) wait for the full window on a live pipe,
+            // causing endless loading; subtitles are muxed only into the cached file.
+            var psi = BuildFfmpegProcessStartInfo(streamUrl, finalAltAudio, effectiveCat, new List<ConsumetSubtitle>(), bestVideoIdx, audioTracks, "pipe:1", isPipe: true, isYtDub: isYtDub);
             using var proc = Process.Start(psi);
             if (proc == null)
             {
