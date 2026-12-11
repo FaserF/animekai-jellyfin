@@ -42,14 +42,15 @@
       "allowedVersions": "<12.2.0"
     },
     {
-      "description": "Keep EF Core on 10.0.11 (matches production Jellyfin runtime)",
+      "description": "Keep EF Core and Npgsql aligned with production Jellyfin host runtime ABI",
       "matchManagers": [
         "nuget"
       ],
       "matchPackageNames": [
-        "/^Microsoft\\.EntityFrameworkCore/"
+        "/^Microsoft\\.EntityFrameworkCore/",
+        "Npgsql.EntityFrameworkCore.PostgreSQL"
       ],
-      "allowedVersions": "<10.0.12"
+      "allowedVersions": "<=10.0.2"
     }
   ]
 }
