@@ -732,6 +732,54 @@
                         <div id="streamingActionStatus" class="fieldDescription" style="margin-top:8px;"></div>
                     </div>
 
+                    <!-- Jellyfin Newsletter Settings -->
+                    <div class="verticalSection" style="margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 20px;">
+                        <h2>Jellyfin Newsletter (Built-in)</h2>
+                        <div class="checkboxContainer"><label><input id="chkEnableNewsletter" type="checkbox" is="emby-checkbox" /><span>Enable Weekly Newsletter Task</span></label></div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="selectNewsletterTransport">Email Transport</label>
+                            <select id="selectNewsletterTransport" is="emby-select" class="emby-select">
+                                <option value="auto">Auto (SMTP with Microsoft Graph fallback)</option>
+                                <option value="smtp">SMTP Only</option>
+                                <option value="graph">Microsoft Graph Only</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterRecipients">Recipients (comma-separated)</label><input id="txtNewsletterRecipients" type="text" is="emby-input" placeholder="user1@example.com,user2@example.com" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSenderEmail">Sender Email</label><input id="txtNewsletterSenderEmail" type="text" is="emby-input" placeholder="Jellyfin &lt;hermes@fabiseitz.de&gt;" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterJellyfinUrl">Public Jellyfin URL</label><input id="txtNewsletterJellyfinUrl" type="text" is="emby-input" placeholder="https://stream.fabiseitz.de" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterObservedDays">Observed Period (Days)</label><input id="txtNewsletterObservedDays" type="number" is="emby-input" min="1" max="90" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterMaxItems">Max Highlight Cards per Section</label><input id="txtNewsletterMaxItems" type="number" is="emby-input" min="1" max="50" /></div>
+                        <div class="checkboxContainer"><label><input id="chkNewsletterExcludeAnime" type="checkbox" is="emby-checkbox" /><span>Exclude Anime Content</span></label></div>
+                        <div class="checkboxContainer"><label><input id="chkNewsletterExcludeYouTube" type="checkbox" is="emby-checkbox" /><span>Exclude YouTube Content</span></label></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterExcludedLibraries">Excluded Libraries (comma-separated)</label><input id="txtNewsletterExcludedLibraries" type="text" is="emby-input" placeholder="YouTube,TV-Mediathek,Mediathek,Bücher und Mangas" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterExcludedPaths">Excluded Path Substrings (comma-separated)</label><input id="txtNewsletterExcludedPaths" type="text" is="emby-input" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterExcludedGenres">Excluded Genres / Tags (comma-separated)</label><input id="txtNewsletterExcludedGenres" type="text" is="emby-input" placeholder="Anime" /></div>
+                        <h3>SMTP Settings</h3>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSmtpHost">SMTP Host</label><input id="txtNewsletterSmtpHost" type="text" is="emby-input" placeholder="mail-relay" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSmtpPort">SMTP Port</label><input id="txtNewsletterSmtpPort" type="number" is="emby-input" /></div>
+                        <div class="checkboxContainer"><label><input id="chkNewsletterSmtpSsl" type="checkbox" is="emby-checkbox" /><span>Use SSL / STARTTLS</span></label></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSmtpUser">SMTP Username (optional)</label><input id="txtNewsletterSmtpUser" type="text" is="emby-input" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterSmtpPass">SMTP Password (optional)</label><input id="txtNewsletterSmtpPass" type="password" is="emby-input" /></div>
+                        <h3>Microsoft Graph (Optional / Fallback — requires Application permission <code>Mail.Send</code>)</h3>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterGraphTenantId">Entra Tenant ID</label><input id="txtNewsletterGraphTenantId" type="text" is="emby-input" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterGraphClientId">App Client ID</label><input id="txtNewsletterGraphClientId" type="text" is="emby-input" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterGraphClientSecret">App Client Secret</label><input id="txtNewsletterGraphClientSecret" type="password" is="emby-input" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterGraphSenderUpn">Sender Mailbox UPN</label><input id="txtNewsletterGraphSenderUpn" type="text" is="emby-input" placeholder="jellyfin@domain.com" /></div>
+                        <h3>Email Template &amp; Reusable Variables</h3>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailTitle">Email Title</label><input id="txtNewsletterEmailTitle" type="text" is="emby-input" placeholder="Media Highlights" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubject">Email Subject Template</label><input id="txtNewsletterEmailSubject" type="text" is="emby-input" placeholder="{{Title}} · {{PeriodEnd}}" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailSubtitle">Email Subtitle Template</label><input id="txtNewsletterEmailSubtitle" type="text" is="emby-input" placeholder="New additions from {{PeriodStart}} to {{PeriodEnd}}" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCtaLabel">CTA Button Label</label><input id="txtNewsletterCtaLabel" type="text" is="emby-input" placeholder="Discover now" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterEmailFooterText">Footer Text Template</label><input id="txtNewsletterEmailFooterText" type="text" is="emby-input" placeholder="Automated Media Newsletter" /></div>
+                        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="txtNewsletterCustomHtmlTemplate">Custom Full HTML Template (optional — leave empty for built-in modern layout)</label><textarea id="txtNewsletterCustomHtmlTemplate" is="emby-textarea" rows="4" class="emby-input" style="width:100%;font-family:monospace;"></textarea></div>
+                        <div class="fieldDescription" style="background:rgba(255,255,255,0.05);padding:10px;border-radius:6px;margin-top:8px;line-height:1.5;">
+                            <strong>Available Template Variables:</strong><br/>
+                            <code>{{Title}}</code> (Email Title) · <code>{{Subtitle}}</code> · <code>{{PeriodStart}}</code> (dd.MM.yyyy) · <code>{{PeriodEnd}}</code> (dd.MM.yyyy) · <code>{{PeriodDays}}</code><br/>
+                            <code>{{TotalMovies}}</code> · <code>{{MoviesJellyfin}}</code> · <code>{{MoviesEmby}}</code> · <code>{{TotalSeries}}</code> · <code>{{SeriesJellyfin}}</code> · <code>{{SeriesEmby}}</code><br/>
+                            <code>{{ServerUrl}}</code> · <code>{{CtaLabel}}</code> · <code>{{FooterText}}</code> · <code>{{MovieHighlightsHtml}}</code> · <code>{{SeriesHighlightsHtml}}</code> · <code>{{RemainingMoviesCount}}</code> · <code>{{RemainingSeriesCount}}</code>
+                        </div>
+                    </div>
+
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
@@ -1147,6 +1195,34 @@
                     page.querySelector("#selectRecAudio").value = config.RecommendationDefaultLanguage || "en_dub";
                     page.querySelector("#selectRecMediaType").value = config.RecommendationDefaultMediaType || "mix_all";
 
+                    page.querySelector("#chkEnableNewsletter").checked = config.EnableNewsletter === true;
+                    page.querySelector("#selectNewsletterTransport").value = config.NewsletterEmailTransport || "auto";
+                    page.querySelector("#txtNewsletterRecipients").value = config.NewsletterRecipients || "";
+                    page.querySelector("#txtNewsletterSenderEmail").value = config.NewsletterSenderEmail || "Jellyfin <hermes@fabiseitz.de>";
+                    page.querySelector("#txtNewsletterJellyfinUrl").value = config.NewsletterJellyfinUrl || "";
+                    page.querySelector("#txtNewsletterObservedDays").value = config.NewsletterObservedDays || 7;
+                    page.querySelector("#txtNewsletterMaxItems").value = config.NewsletterMaxDisplayedItems || 12;
+                    page.querySelector("#chkNewsletterExcludeAnime").checked = config.NewsletterExcludeAnime !== false;
+                    page.querySelector("#chkNewsletterExcludeYouTube").checked = config.NewsletterExcludeYouTube !== false;
+                    page.querySelector("#txtNewsletterExcludedLibraries").value = config.NewsletterExcludedLibraries || "YouTube,TV-Mediathek,Mediathek,Bücher und Mangas";
+                    page.querySelector("#txtNewsletterExcludedPaths").value = config.NewsletterExcludedPaths || "";
+                    page.querySelector("#txtNewsletterExcludedGenres").value = config.NewsletterExcludedGenres || "Anime";
+                    page.querySelector("#txtNewsletterSmtpHost").value = config.NewsletterSmtpHost || "mail-relay";
+                    page.querySelector("#txtNewsletterSmtpPort").value = config.NewsletterSmtpPort || 1025;
+                    page.querySelector("#chkNewsletterSmtpSsl").checked = config.NewsletterSmtpUseSsl === true;
+                    page.querySelector("#txtNewsletterSmtpUser").value = config.NewsletterSmtpUser || "";
+                    page.querySelector("#txtNewsletterSmtpPass").value = config.NewsletterSmtpPass || "";
+                    page.querySelector("#txtNewsletterGraphTenantId").value = config.NewsletterGraphTenantId || "";
+                    page.querySelector("#txtNewsletterGraphClientId").value = config.NewsletterGraphClientId || "";
+                    page.querySelector("#txtNewsletterGraphClientSecret").value = config.NewsletterGraphClientSecret || "";
+                    page.querySelector("#txtNewsletterGraphSenderUpn").value = config.NewsletterGraphSenderUpn || "";
+                    page.querySelector("#txtNewsletterEmailTitle").value = config.NewsletterEmailTitle || "Media Highlights";
+                    page.querySelector("#txtNewsletterEmailSubject").value = config.NewsletterEmailSubject || "{{Title}} · {{PeriodEnd}}";
+                    page.querySelector("#txtNewsletterEmailSubtitle").value = config.NewsletterEmailSubtitle || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
+                    page.querySelector("#txtNewsletterCtaLabel").value = config.NewsletterCtaLabel || "Discover now";
+                    page.querySelector("#txtNewsletterEmailFooterText").value = config.NewsletterEmailFooterText || "Automated Media Newsletter";
+                    page.querySelector("#txtNewsletterCustomHtmlTemplate").value = config.NewsletterCustomHtmlTemplate || "";
+
                     toggleSection("chkEnableRezero", "sectionRezeroSettings");
                     toggleSection("chkEnableOnePace", "sectionOnePaceSettings");
                     toggleSection("chkEnableNarutoKai", "sectionNarutoKaiSettings");
@@ -1461,6 +1537,34 @@
                         config.AutoRecommendIntervalHours = parseInt(page.querySelector("#txtAutoRecommendIntervalHours").value, 10) || 24;
                         config.AutoRecommendTargetUserIds = page.querySelector("#txtAutoRecommendTargetUserIds").value.trim();
                         config.AutoRecommendTargetUserId = config.AutoRecommendTargetUserIds;
+
+                        config.EnableNewsletter = page.querySelector("#chkEnableNewsletter").checked;
+                        config.NewsletterEmailTransport = page.querySelector("#selectNewsletterTransport").value || "auto";
+                        config.NewsletterRecipients = page.querySelector("#txtNewsletterRecipients").value.trim();
+                        config.NewsletterSenderEmail = page.querySelector("#txtNewsletterSenderEmail").value.trim();
+                        config.NewsletterJellyfinUrl = page.querySelector("#txtNewsletterJellyfinUrl").value.trim();
+                        config.NewsletterObservedDays = parseInt(page.querySelector("#txtNewsletterObservedDays").value, 10) || 7;
+                        config.NewsletterMaxDisplayedItems = parseInt(page.querySelector("#txtNewsletterMaxItems").value, 10) || 12;
+                        config.NewsletterExcludeAnime = page.querySelector("#chkNewsletterExcludeAnime").checked;
+                        config.NewsletterExcludeYouTube = page.querySelector("#chkNewsletterExcludeYouTube").checked;
+                        config.NewsletterExcludedLibraries = page.querySelector("#txtNewsletterExcludedLibraries").value.trim();
+                        config.NewsletterExcludedPaths = page.querySelector("#txtNewsletterExcludedPaths").value.trim();
+                        config.NewsletterExcludedGenres = page.querySelector("#txtNewsletterExcludedGenres").value.trim();
+                        config.NewsletterSmtpHost = page.querySelector("#txtNewsletterSmtpHost").value.trim() || "mail-relay";
+                        config.NewsletterSmtpPort = parseInt(page.querySelector("#txtNewsletterSmtpPort").value, 10) || 1025;
+                        config.NewsletterSmtpUseSsl = page.querySelector("#chkNewsletterSmtpSsl").checked;
+                        config.NewsletterSmtpUser = page.querySelector("#txtNewsletterSmtpUser").value.trim();
+                        config.NewsletterSmtpPass = page.querySelector("#txtNewsletterSmtpPass").value;
+                        config.NewsletterGraphTenantId = page.querySelector("#txtNewsletterGraphTenantId").value.trim();
+                        config.NewsletterGraphClientId = page.querySelector("#txtNewsletterGraphClientId").value.trim();
+                        config.NewsletterGraphClientSecret = page.querySelector("#txtNewsletterGraphClientSecret").value;
+                        config.NewsletterGraphSenderUpn = page.querySelector("#txtNewsletterGraphSenderUpn").value.trim();
+                        config.NewsletterEmailTitle = page.querySelector("#txtNewsletterEmailTitle").value.trim() || "Media Highlights";
+                        config.NewsletterEmailSubject = page.querySelector("#txtNewsletterEmailSubject").value.trim() || "{{Title}} · {{PeriodEnd}}";
+                        config.NewsletterEmailSubtitle = page.querySelector("#txtNewsletterEmailSubtitle").value.trim() || "New additions from {{PeriodStart}} to {{PeriodEnd}}";
+                        config.NewsletterCtaLabel = page.querySelector("#txtNewsletterCtaLabel").value.trim() || "Discover now";
+                        config.NewsletterEmailFooterText = page.querySelector("#txtNewsletterEmailFooterText").value.trim() || "Automated Media Newsletter";
+                        config.NewsletterCustomHtmlTemplate = page.querySelector("#txtNewsletterCustomHtmlTemplate").value;
 
                         config.Mediathek = config.Mediathek || {};
                         config.Mediathek.EnableMediathek = page.querySelector("#chkEnableMediathek").checked;

@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.StreamHub.Configuration;
 using Jellyfin.Plugin.StreamHub.Providers;
+using Jellyfin.Plugin.StreamHub.Services.Newsletter;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,13 +23,17 @@ namespace Jellyfin.Plugin.StreamHub.Controllers;
 public class StreamHubConfigController : ControllerBase
 {
     private readonly IEnumerable<IAnimeStreamProvider> _providers;
+    private readonly JellyfinNewsletterService _newsletterService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamHubConfigController"/> class.
     /// </summary>
-    public StreamHubConfigController(IEnumerable<IAnimeStreamProvider> providers)
+    public StreamHubConfigController(
+        IEnumerable<IAnimeStreamProvider> providers,
+        JellyfinNewsletterService newsletterService)
     {
         _providers = providers;
+        _newsletterService = newsletterService;
     }
 
     /// <summary>
@@ -149,6 +156,25 @@ public class StreamHubConfigController : ControllerBase
         Plugin.Instance.SaveConfiguration();
         Plugin.RaiseConfigurationSaved();
         return Ok(new { ProviderId = providerId, Enabled = newState });
+    }
+
+    /// <summary>
+    /// Sends a one-time test newsletter email to the specified recipient without updating last-sent state.
+    /// </summary>
+    [HttpPost("Newsletter/Test")]
+    public async Task<ActionResult> SendTestNewsletter(
+        [FromQuery] string? recipient = null,
+        [FromQuery] int days = 14,
+        CancellationToken cancellationToken = default)
+    {
+        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var (sent, movies, series, msg) = await _newsletterService.SendNewsletterAsync(
+            config,
+            recipientOverride: recipient,
+            observedDaysOverride: days,
+            updateLastSent: false,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return Ok(new { Sent = sent, Movies = movies, Series = series, Message = msg });
     }
 
     private static void MergeJsonObjects(JsonObject target, JsonObject patch)

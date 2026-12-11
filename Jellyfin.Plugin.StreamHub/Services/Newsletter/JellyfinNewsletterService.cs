@@ -1,0 +1,375 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Mail;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.StreamHub.Configuration;
+using Jellyfin.Plugin.StreamHub.Providers;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.StreamHub.Services.Newsletter;
+
+/// <summary>
+/// Built-in Jellyfin newsletter service replacing the external jellyfin-newsletter container.
+/// Supports Emby vs Jellyfin source tagging, YouTube/Anime filtering, franchise grouping, and German formatting.
+/// </summary>
+public sealed class JellyfinNewsletterService
+{
+    private readonly ILibraryManager _libraryManager;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<JellyfinNewsletterService> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JellyfinNewsletterService"/> class.
+    /// </summary>
+    public JellyfinNewsletterService(
+        ILibraryManager libraryManager,
+        IHttpClientFactory httpClientFactory,
+        ILogger<JellyfinNewsletterService> logger)
+    {
+        _libraryManager = libraryManager;
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Collects newly added movies/series and sends the newsletter email via SMTP.
+    /// </summary>
+    public async Task<(bool Sent, int MovieCount, int SeriesCount, string Message)> SendNewsletterAsync(
+        PluginConfiguration config,
+        string? recipientOverride = null,
+        int? observedDaysOverride = null,
+        bool updateLastSent = true,
+        CancellationToken cancellationToken = default)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var days = observedDaysOverride is > 0 ? observedDaysOverride.Value : Math.Max(1, config.NewsletterObservedDays);
+        var cutoffUtc = observedDaysOverride.HasValue
+            ? nowUtc.AddDays(-days)
+            : (config.NewsletterLastSentUtc is { } last && last > nowUtc.AddDays(-days) ? last : nowUtc.AddDays(-days));
+
+        var excludedLibraries = SplitCsv(config.NewsletterExcludedLibraries);
+        var excludedPaths = SplitCsv(config.NewsletterExcludedPaths);
+        var excludedGenres = SplitCsv(config.NewsletterExcludedGenres);
+        var jfUrl = !string.IsNullOrWhiteSpace(config.NewsletterJellyfinUrl)
+            ? config.NewsletterJellyfinUrl.TrimEnd('/')
+            : config.PublicServerUrl?.TrimEnd('/');
+
+        var movies = CollectMovies(cutoffUtc, config, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        var series = CollectSeries(cutoffUtc, config, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        if (movies.Count == 0 && series.Count == 0)
+        {
+            return (false, 0, 0, "No new non-excluded movies or series found in the observed period.");
+        }
+
+        var recipients = !string.IsNullOrWhiteSpace(recipientOverride)
+            ? SplitCsv(recipientOverride)
+            : SplitCsv(config.NewsletterRecipients);
+        if (recipients.Count == 0)
+        {
+            return (false, movies.Count, series.Count, "No newsletter recipients configured.");
+        }
+
+        var html = NewsletterHtmlBuilder.BuildHtml(movies, series, cutoffUtc, nowUtc, jfUrl, config.NewsletterMaxDisplayedItems, config);
+        var mJf = movies.Count(m => string.Equals(m.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
+        var mEm = movies.Count(m => string.Equals(m.Source, "Emby", StringComparison.OrdinalIgnoreCase));
+        var sJf = series.Count(s => string.Equals(s.Source, "Jellyfin", StringComparison.OrdinalIgnoreCase));
+        var sEm = series.Count(s => string.Equals(s.Source, "Emby", StringComparison.OrdinalIgnoreCase));
+        var subject = NewsletterHtmlBuilder.BuildSubject(config, movies.Count, series.Count, mJf, mEm, sJf, sEm, cutoffUtc, nowUtc);
+
+        await SendEmailAsync(config, recipients, subject, html, cancellationToken).ConfigureAwait(false);
+        if (updateLastSent && string.IsNullOrWhiteSpace(recipientOverride) && Plugin.Instance != null)
+        {
+            Plugin.Instance.Configuration.NewsletterLastSentUtc = nowUtc;
+            Plugin.Instance.SaveConfiguration();
+        }
+
+        _logger.LogInformation("Newsletter sent to {Count} recipient(s): {Movies} movies, {Series} series.", recipients.Count, movies.Count, series.Count);
+        return (true, movies.Count, series.Count, $"Newsletter sent to {string.Join(", ", recipients)} ({movies.Count} movies, {series.Count} series).");
+    }
+
+    private List<NewsletterEntry> CollectMovies(
+        DateTime cutoffUtc,
+        PluginConfiguration config,
+        IReadOnlyList<string> excludedLibraries,
+        IReadOnlyList<string> excludedPaths,
+        IReadOnlyList<string> excludedGenres,
+        string? jfUrl)
+    {
+        var items = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Movie },
+            Recursive = true,
+            IsVirtualItem = false
+        }).OfType<Movie>();
+
+        var result = new List<NewsletterEntry>();
+        foreach (var movie in items)
+        {
+            var added = movie.DateCreated.ToUniversalTime();
+            if (added < cutoffUtc || IsExcluded(movie, config, excludedLibraries, excludedPaths, excludedGenres))
+            {
+                continue;
+            }
+
+            result.Add(new NewsletterEntry(
+                movie.Id.ToString("N"),
+                movie.Name ?? "Unbekannter Film",
+                ResolveSourceLabel(movie),
+                movie.ProductionYear,
+                movie.CommunityRating,
+                added,
+                movie.Overview ?? string.Empty,
+                null,
+                BuildItemUrl(jfUrl, movie.Id),
+                movie.CollectionName));
+        }
+
+        return result;
+    }
+
+    private List<NewsletterEntry> CollectSeries(
+        DateTime cutoffUtc,
+        PluginConfiguration config,
+        IReadOnlyList<string> excludedLibraries,
+        IReadOnlyList<string> excludedPaths,
+        IReadOnlyList<string> excludedGenres,
+        string? jfUrl)
+    {
+        var allSeries = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Series },
+            Recursive = true,
+            IsVirtualItem = false
+        }).OfType<Series>();
+
+        var result = new List<NewsletterEntry>();
+        foreach (var show in allSeries)
+        {
+            if (IsExcluded(show, config, excludedLibraries, excludedPaths, excludedGenres))
+            {
+                continue;
+            }
+
+            var added = show.DateCreated.ToUniversalTime();
+            var isNewSeries = added >= cutoffUtc;
+            if (!isNewSeries)
+            {
+                var recentEp = _libraryManager.GetItemList(new InternalItemsQuery
+                {
+                    AncestorIds = new[] { show.Id },
+                    IncludeItemTypes = new[] { BaseItemKind.Episode },
+                    Recursive = true,
+                    IsVirtualItem = false
+                }).OfType<Episode>().OrderByDescending(e => e.DateCreated).FirstOrDefault();
+
+                if (recentEp == null || recentEp.DateCreated.ToUniversalTime() < cutoffUtc)
+                {
+                    continue;
+                }
+
+                added = recentEp.DateCreated.ToUniversalTime();
+            }
+
+            result.Add(new NewsletterEntry(
+                show.Id.ToString("N"),
+                show.Name ?? "Unbekannte Serie",
+                ResolveSourceLabel(show),
+                show.ProductionYear,
+                show.CommunityRating,
+                added,
+                show.Overview ?? string.Empty,
+                null,
+                BuildItemUrl(jfUrl, show.Id)));
+        }
+
+        return result;
+    }
+
+    private string ResolveSourceLabel(BaseItem item)
+    {
+        var folders = _libraryManager.GetCollectionFolders(item);
+        if (folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains("Emby", StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(item.Path) && item.Path.Contains("/emby", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "Emby";
+        }
+
+        return "Jellyfin";
+    }
+
+    private bool IsExcluded(
+        BaseItem item,
+        PluginConfiguration config,
+        IReadOnlyList<string> excludedLibraries,
+        IReadOnlyList<string> excludedPaths,
+        IReadOnlyList<string> excludedGenres)
+    {
+        var path = item.Path ?? string.Empty;
+        var folders = _libraryManager.GetCollectionFolders(item);
+        if (config.NewsletterExcludeYouTube &&
+            (path.Contains("youtube", StringComparison.OrdinalIgnoreCase) ||
+             folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        if (excludedLibraries.Any(lib =>
+                folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains(lib, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        if (excludedPaths.Any(p =>
+                path.Contains(p, StringComparison.OrdinalIgnoreCase) ||
+                folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains(p, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        var genres = item.Genres ?? Array.Empty<string>();
+        var tags = item.Tags ?? Array.Empty<string>();
+        if (excludedGenres.Any(g =>
+                genres.Any(ig => ig.Contains(g, StringComparison.OrdinalIgnoreCase)) ||
+                tags.Any(it => it.Contains(g, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        if (config.NewsletterExcludeAnime)
+        {
+            if (AnimeKaiNfoReader.IsAnimeKaiPath(path))
+            {
+                return true;
+            }
+
+            var isAnimation = genres.Any(g => string.Equals(g, "Animation", StringComparison.OrdinalIgnoreCase));
+            if (isAnimation && string.Equals(item.OriginalLanguage, "ja", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task SendEmailAsync(
+        PluginConfiguration config,
+        IReadOnlyList<string> recipients,
+        string subject,
+        string htmlBody,
+        CancellationToken cancellationToken)
+    {
+        var mode = (config.NewsletterEmailTransport ?? "auto").Trim().ToLowerInvariant();
+        var hasGraph = !string.IsNullOrWhiteSpace(config.NewsletterGraphTenantId) &&
+                       !string.IsNullOrWhiteSpace(config.NewsletterGraphClientId) &&
+                       !string.IsNullOrWhiteSpace(config.NewsletterGraphClientSecret) &&
+                       !string.IsNullOrWhiteSpace(config.NewsletterGraphSenderUpn);
+
+        if (mode == "graph")
+        {
+            await SendGraphAsync(config, recipients, subject, htmlBody, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await SendSmtpAsync(config, recipients, subject, htmlBody, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (mode == "auto" && hasGraph && ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "SMTP delivery failed; falling back to Microsoft Graph Mail.Send.");
+            await SendGraphAsync(config, recipients, subject, htmlBody, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SendGraphAsync(
+        PluginConfiguration config,
+        IReadOnlyList<string> recipients,
+        string subject,
+        string htmlBody,
+        CancellationToken cancellationToken)
+    {
+        var client = _httpClientFactory.CreateClient();
+        var tokenUrl = $"https://login.microsoftonline.com/{Uri.EscapeDataString(config.NewsletterGraphTenantId.Trim())}/oauth2/v2.0/token";
+        using var tokenForm = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = config.NewsletterGraphClientId.Trim(),
+            ["client_secret"] = config.NewsletterGraphClientSecret.Trim(),
+            ["scope"] = "https://graph.microsoft.com/.default",
+            ["grant_type"] = "client_credentials"
+        });
+        using var tokenResp = await client.PostAsync(tokenUrl, tokenForm, cancellationToken).ConfigureAwait(false);
+        tokenResp.EnsureSuccessStatusCode();
+        using var tokenDoc = JsonDocument.Parse(await tokenResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        var accessToken = tokenDoc.RootElement.GetProperty("access_token").GetString();
+
+        var mailUrl = $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(config.NewsletterGraphSenderUpn.Trim())}/sendMail";
+        var payload = new
+        {
+            message = new
+            {
+                subject,
+                body = new { contentType = "HTML", content = htmlBody },
+                toRecipients = recipients.Select(r => new { emailAddress = new { address = r } }).ToArray()
+            },
+            saveToSentItems = false
+        };
+        using var mailReq = new HttpRequestMessage(HttpMethod.Post, mailUrl)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+        mailReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var mailResp = await client.SendAsync(mailReq, cancellationToken).ConfigureAwait(false);
+        mailResp.EnsureSuccessStatusCode();
+    }
+
+    private static async Task SendSmtpAsync(
+        PluginConfiguration config,
+        IReadOnlyList<string> recipients,
+        string subject,
+        string htmlBody,
+        CancellationToken cancellationToken)
+    {
+        using var message = new MailMessage
+        {
+            From = new MailAddress(string.IsNullOrWhiteSpace(config.NewsletterSenderEmail) ? "hermes@fabiseitz.de" : config.NewsletterSenderEmail),
+            Subject = subject,
+            Body = htmlBody,
+            IsBodyHtml = true
+        };
+        foreach (var r in recipients)
+        {
+            message.To.Add(r);
+        }
+
+        using var client = new SmtpClient(config.NewsletterSmtpHost, config.NewsletterSmtpPort > 0 ? config.NewsletterSmtpPort : 25)
+        {
+            EnableSsl = config.NewsletterSmtpUseSsl
+        };
+        if (!string.IsNullOrWhiteSpace(config.NewsletterSmtpUser))
+        {
+            client.Credentials = new NetworkCredential(config.NewsletterSmtpUser, config.NewsletterSmtpPass);
+        }
+
+        await client.SendMailAsync(message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string? BuildItemUrl(string? jfUrl, Guid id) =>
+        string.IsNullOrWhiteSpace(jfUrl) ? null : $"{jfUrl}/web/#/details?id={id:N}";
+
+    private static List<string> SplitCsv(string? csv) =>
+        (csv ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+}

@@ -329,6 +329,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MediaBrowser.Controller.Library.ISearchProvider>(provider => provider.GetRequiredService<OnlineSearch>());
         serviceCollection.AddSingleton<MediaBrowser.Controller.Library.ISearchProvider>(provider => provider.GetRequiredService<FilmSearch>());
         serviceCollection.AddSingleton<MediaBrowser.Controller.Library.ISearchProvider, MusicSearch>();
+        serviceCollection.AddSingleton<Services.Newsletter.JellyfinNewsletterService>();
         serviceCollection.AddScoped<ContentAccess>();
         serviceCollection.AddScoped<ChannelAccessFilter>();
         serviceCollection.AddScoped<ArtworkAccess>();

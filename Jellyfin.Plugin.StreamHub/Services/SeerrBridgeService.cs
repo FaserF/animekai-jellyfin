@@ -175,9 +175,18 @@ public class SeerrBridgeService
             var baseUrl = config.SeerrUrl.TrimEnd('/');
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/request");
             req.Headers.Add("X-Api-Key", config.SeerrApiKey);
-            object payloadObj = isMovie
-                ? new { mediaType = "movie", mediaId = tmdbId }
-                : new { mediaType = "tv", mediaId = tmdbId, seasons = new[] { 1 } };
+            object payloadObj;
+            if (isMovie)
+            {
+                var animeRouting = await TryResolveAnimeMovieRoutingAsync(baseUrl, config.SeerrApiKey, tmdbId, cancellationToken).ConfigureAwait(false);
+                payloadObj = animeRouting is { } r
+                    ? new { mediaType = "movie", mediaId = tmdbId, serverId = r.ServerId, profileId = r.ProfileId, rootFolder = r.RootFolder }
+                    : new { mediaType = "movie", mediaId = tmdbId };
+            }
+            else
+            {
+                payloadObj = new { mediaType = "tv", mediaId = tmdbId, seasons = new[] { 1 } };
+            }
             req.Content = new StringContent(JsonSerializer.Serialize(payloadObj), Encoding.UTF8, "application/json");
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Seerr {MediaType} request for {Title} (TMDB {TmdbId}): {Status}", isMovie ? "movie" : "tv", title, tmdbId, resp.StatusCode);
@@ -446,5 +455,91 @@ public class SeerrBridgeService
     private sealed class JikanJpg
     {
         [JsonPropertyName("image_url")] public string? ImageUrl { get; set; }
+    }
+
+    private async Task<(int ServerId, int ProfileId, string? RootFolder)?> TryResolveAnimeMovieRoutingAsync(
+        string baseUrl,
+        string apiKey,
+        int tmdbId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var movieReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v1/movie/{tmdbId}");
+            movieReq.Headers.Add("X-Api-Key", apiKey);
+            using var movieResp = await _httpClient.SendAsync(movieReq, cancellationToken).ConfigureAwait(false);
+            if (!movieResp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var movieDoc = JsonDocument.Parse(await movieResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+            var root = movieDoc.RootElement;
+            var isAnimation = root.TryGetProperty("genres", out var genres) &&
+                              genres.ValueKind == JsonValueKind.Array &&
+                              genres.EnumerateArray().Any(g => g.TryGetProperty("id", out var gid) && gid.TryGetInt32(out var idVal) && idVal == 16);
+            var origLang = root.TryGetProperty("originalLanguage", out var langEl) ? langEl.GetString() : null;
+            var hasAnimeKeyword = root.TryGetProperty("keywords", out var kwEl) &&
+                                  kwEl.ValueKind == JsonValueKind.Array &&
+                                  kwEl.EnumerateArray().Any(k => k.TryGetProperty("name", out var kn) &&
+                                      string.Equals(kn.GetString(), "anime", StringComparison.OrdinalIgnoreCase));
+
+            if (!isAnimation || (!string.Equals(origLang, "ja", StringComparison.OrdinalIgnoreCase) && !hasAnimeKeyword))
+            {
+                return null;
+            }
+
+            using var radarrReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v1/settings/radarr");
+            radarrReq.Headers.Add("X-Api-Key", apiKey);
+            using var radarrResp = await _httpClient.SendAsync(radarrReq, cancellationToken).ConfigureAwait(false);
+            if (!radarrResp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var radarrDoc = JsonDocument.Parse(await radarrResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+            if (radarrDoc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            JsonElement? selected = null;
+            foreach (var srv in radarrDoc.RootElement.EnumerateArray())
+            {
+                var isDefault = srv.TryGetProperty("isDefault", out var dEl) && dEl.ValueKind == JsonValueKind.True;
+                var is4k = srv.TryGetProperty("is4k", out var fEl) && fEl.ValueKind == JsonValueKind.True;
+                if (isDefault && !is4k)
+                {
+                    selected = srv;
+                    break;
+                }
+
+                selected ??= is4k ? null : srv;
+            }
+
+            if (selected is not { } radarr)
+            {
+                return null;
+            }
+
+            var serverId = radarr.TryGetProperty("id", out var sidEl) && sidEl.TryGetInt32(out var sid) ? sid : 0;
+            var animeProfileId = radarr.TryGetProperty("activeAnimeProfileId", out var apEl) && apEl.TryGetInt32(out var apId) ? apId : 0;
+            var animeDir = radarr.TryGetProperty("activeAnimeDirectory", out var adEl) ? adEl.GetString() : null;
+            if (animeProfileId <= 0)
+            {
+                return null;
+            }
+
+            return (serverId, animeProfileId, animeDir);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not resolve Seerr Radarr anime profile for TMDB {TmdbId}", tmdbId);
+            return null;
+        }
     }
 }

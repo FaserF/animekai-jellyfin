@@ -23,6 +23,7 @@
 | **[Consumet Proxy Setup](docs/consumet-setup.md)** | Docker Compose deployment, environment variables, DoH/HMAC security, and troubleshooting |
 | **[Seerr & `*Arr` Integration](docs/seerr-and-arr.md)** | Jellyseerr/Overseerr discovery & async requests + Prowlarr/Sonarr/Radarr Newznab & SABnzbd setup |
 | **[Advanced Features & API](docs/features.md)** | Inline `Season 00` specials & movies, AniSkip v2 segments/chapters, metadata anti-poisoning, Rclone migration, REST API |
+| **[Built-in Newsletter](docs/newsletter.md)** | Native weekly highlights email (Jellyfin vs. Emby breakdown, YouTube/Anime exclusions, franchise grouping, SMTP + Microsoft Graph) |
 | **[VPN & Privacy Routing](docs/vpn-and-privacy.md)** | Gluetun/SOCKS5/HTTP & Komodo on-demand VPN routing, privacy threat model, risks, and legal disclaimer |
 | **[Credits & Legal Notice](docs/credits-and-legal.md)** | Upstream project attributions, MIT license, and no-hosted-content disclaimer |
 
