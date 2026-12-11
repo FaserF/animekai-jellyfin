@@ -67,8 +67,9 @@ public sealed class JellyfinNewsletterService
             ? config.NewsletterJellyfinUrl.TrimEnd('/')
             : config.PublicServerUrl?.TrimEnd('/');
 
-        var movies = CollectMovies(cutoffUtc, config, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
-        var series = CollectSeries(cutoffUtc, config, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        var folderMap = BuildCollectionFolderMap();
+        var movies = CollectMovies(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
+        var series = CollectSeries(cutoffUtc, config, folderMap, excludedLibraries, excludedPaths, excludedGenres, jfUrl);
         if (movies.Count == 0 && series.Count == 0)
         {
             return (false, 0, 0, "No new non-excluded movies or series found in the observed period.");
@@ -103,6 +104,7 @@ public sealed class JellyfinNewsletterService
     private List<NewsletterEntry> CollectMovies(
         DateTime cutoffUtc,
         PluginConfiguration config,
+        IReadOnlyDictionary<Guid, string> folderMap,
         IReadOnlyList<string> excludedLibraries,
         IReadOnlyList<string> excludedPaths,
         IReadOnlyList<string> excludedGenres,
@@ -120,7 +122,8 @@ public sealed class JellyfinNewsletterService
         foreach (var movie in items)
         {
             var added = movie.DateCreated.ToUniversalTime();
-            if (added < cutoffUtc || IsExcluded(movie, config, excludedLibraries, excludedPaths, excludedGenres))
+            var folderName = ResolveFolderName(movie, folderMap);
+            if (added < cutoffUtc || IsExcluded(movie, folderName, config, excludedLibraries, excludedPaths, excludedGenres))
             {
                 continue;
             }
@@ -128,7 +131,7 @@ public sealed class JellyfinNewsletterService
             result.Add(new NewsletterEntry(
                 movie.Id.ToString("N"),
                 movie.Name ?? "Unbekannter Film",
-                ResolveSourceLabel(movie),
+                ResolveSourceLabel(movie, folderName),
                 movie.ProductionYear,
                 movie.CommunityRating,
                 added,
@@ -144,6 +147,7 @@ public sealed class JellyfinNewsletterService
     private List<NewsletterEntry> CollectSeries(
         DateTime cutoffUtc,
         PluginConfiguration config,
+        IReadOnlyDictionary<Guid, string> folderMap,
         IReadOnlyList<string> excludedLibraries,
         IReadOnlyList<string> excludedPaths,
         IReadOnlyList<string> excludedGenres,
@@ -195,7 +199,8 @@ public sealed class JellyfinNewsletterService
         var result = new List<NewsletterEntry>();
         foreach (var (show, added) in seriesMap.Values)
         {
-            if (added < cutoffUtc || IsExcluded(show, config, excludedLibraries, excludedPaths, excludedGenres))
+            var folderName = ResolveFolderName(show, folderMap);
+            if (added < cutoffUtc || IsExcluded(show, folderName, config, excludedLibraries, excludedPaths, excludedGenres))
             {
                 continue;
             }
@@ -203,7 +208,7 @@ public sealed class JellyfinNewsletterService
             result.Add(new NewsletterEntry(
                 show.Id.ToString("N"),
                 show.Name ?? "Unbekannte Serie",
-                ResolveSourceLabel(show),
+                ResolveSourceLabel(show, folderName),
                 show.ProductionYear,
                 show.CommunityRating,
                 added,
@@ -215,10 +220,46 @@ public sealed class JellyfinNewsletterService
         return result;
     }
 
-    private string ResolveSourceLabel(BaseItem item)
+    private Dictionary<Guid, string> BuildCollectionFolderMap()
     {
-        var folders = _libraryManager.GetCollectionFolders(item);
-        if (folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains("Emby", StringComparison.OrdinalIgnoreCase)) ||
+        var map = new Dictionary<Guid, string>();
+        foreach (var vf in _libraryManager.GetVirtualFolders())
+        {
+            if (string.IsNullOrWhiteSpace(vf.Name))
+            {
+                continue;
+            }
+
+            if (Guid.TryParse(vf.ItemId, out var vfId))
+            {
+                map[vfId] = vf.Name;
+                if (_libraryManager.GetItemById(vfId) is CollectionFolder cf)
+                {
+                    foreach (var pid in cf.PhysicalFolderIds)
+                    {
+                        map[pid] = vf.Name;
+                    }
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private string ResolveFolderName(BaseItem item, IReadOnlyDictionary<Guid, string> folderMap)
+    {
+        var top = item.GetTopParent();
+        if (top != null && folderMap.TryGetValue(top.Id, out var topName))
+        {
+            return topName;
+        }
+
+        return folderMap.TryGetValue(item.ParentId, out var pName) ? pName : string.Empty;
+    }
+
+    private static string ResolveSourceLabel(BaseItem item, string folderName)
+    {
+        if (folderName.Contains("Emby", StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrWhiteSpace(item.Path) && item.Path.Contains("/emby", StringComparison.OrdinalIgnoreCase)))
         {
             return "Emby";
@@ -229,29 +270,28 @@ public sealed class JellyfinNewsletterService
 
     private bool IsExcluded(
         BaseItem item,
+        string folderName,
         PluginConfiguration config,
         IReadOnlyList<string> excludedLibraries,
         IReadOnlyList<string> excludedPaths,
         IReadOnlyList<string> excludedGenres)
     {
         var path = item.Path ?? string.Empty;
-        var folders = _libraryManager.GetCollectionFolders(item);
         if (config.NewsletterExcludeYouTube &&
             (path.Contains("youtube", StringComparison.OrdinalIgnoreCase) ||
-             folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase))))
+             folderName.Contains("YouTube", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
 
-        if (excludedLibraries.Any(lib =>
-                folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains(lib, StringComparison.OrdinalIgnoreCase))))
+        if (excludedLibraries.Any(lib => folderName.Contains(lib, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
 
         if (excludedPaths.Any(p =>
                 path.Contains(p, StringComparison.OrdinalIgnoreCase) ||
-                folders.Any(f => !string.IsNullOrWhiteSpace(f.Name) && f.Name.Contains(p, StringComparison.OrdinalIgnoreCase))))
+                folderName.Contains(p, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
@@ -374,7 +414,8 @@ public sealed class JellyfinNewsletterService
 
         using var client = new SmtpClient(config.NewsletterSmtpHost, config.NewsletterSmtpPort > 0 ? config.NewsletterSmtpPort : 25)
         {
-            EnableSsl = config.NewsletterSmtpUseSsl
+            EnableSsl = config.NewsletterSmtpUseSsl,
+            Timeout = 15000
         };
         if (!string.IsNullOrWhiteSpace(config.NewsletterSmtpUser))
         {
