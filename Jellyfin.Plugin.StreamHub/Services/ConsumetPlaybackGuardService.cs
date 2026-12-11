@@ -219,6 +219,11 @@ public sealed class ConsumetPlaybackGuardService : IHostedService
             return false;
         }
 
+        if (playedToCompletion && positionTicks >= TimeSpan.FromMinutes(5).Ticks)
+        {
+            return false;
+        }
+
         var candidateRuntime = Math.Max(itemRunTimeTicks ?? 0, mediaSourceRunTimeTicks ?? 0);
         var effectiveRuntimeTicks = candidateRuntime >= MinValidRuntimeTicks
             ? candidateRuntime
