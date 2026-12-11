@@ -92,7 +92,7 @@ internal static class ConsumetMetadataEnricher
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(6));
+            cts.CancelAfter(TimeSpan.FromSeconds(12));
             var res = await httpClient.GetAsync(watchUrl, cts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
