@@ -192,7 +192,7 @@ internal static class DirectMkvCacheHelper
             "-probesize", isPipe ? "1500000" : "5000000",
             "-user_agent", primaryTicket.Secret,
             "-reconnect", "1", "-reconnect_streamed", "1",
-            "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "500,502,503,504",
+            "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504",
             "-reconnect_delay_max", "2", "-rw_timeout", "15000000",
             "-i", primaryTicket.Url
         };
@@ -203,7 +203,7 @@ internal static class DirectMkvCacheHelper
             args.AddRange([
                 "-user_agent", secondaryTicket.Secret,
                 "-reconnect", "1", "-reconnect_streamed", "1",
-                "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "500,502,503,504",
+                "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "429,500,502,503,504",
                 "-reconnect_delay_max", "2", "-rw_timeout", "15000000",
                 "-i", secondaryTicket.Url
             ]);

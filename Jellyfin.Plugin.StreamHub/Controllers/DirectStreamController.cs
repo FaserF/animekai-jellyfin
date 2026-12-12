@@ -71,42 +71,72 @@ public sealed class DirectStreamController(
             var cachedAnime = aniList.Cached(aniListId);
             if (cachedAnime is null)
             {
-                var retrySec = Math.Clamp((int)Math.Ceiling((ex.RetryAfter ?? TimeSpan.FromSeconds(30)).TotalSeconds), 5, 120);
-                Response.Headers["Retry-After"] = retrySec.ToString(CultureInfo.InvariantCulture);
-                logger.LogWarning("DirectStream AniList 429 for {AniListId} ep {Ep}; returning Retry-After={Retry}s", aniListId, ep, retrySec);
-                return StatusCode(StatusCodes.Status429TooManyRequests, $"AniList rate limited; retry after {retrySec}s.");
+                return UpstreamRateLimited(ex, $"anime:{aniListId}:ep{ep}");
             }
 
             resolvedAnime = cachedAnime;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(499);
+        }
+        catch (Exception ex) when (ex is ProviderException or HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            var cachedAnime = aniList.Cached(aniListId);
+            if (cachedAnime is null)
+            {
+                return MapUpstreamError(ex, $"anime:{aniListId}:ep{ep}");
+            }
+
+            resolvedAnime = cachedAnime;
+        }
+
         var resolvedEp = ep;
         var (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
 
         // Automatic split-cour / sequel resolution (e.g. S02E13..E24 stored against Part 1's AniList ID).
-        if (resolved is null)
+        if (resolved is null && !cancellationToken.IsCancellationRequested)
         {
             var currentId = aniListId;
             var remainingEp = ep;
-            for (var hop = 0; hop < 4 && resolved is null; hop++)
+            for (var hop = 0; hop < 4 && resolved is null && !cancellationToken.IsCancellationRequested; hop++)
             {
-                var (sequelId, currentEpisodes) = await aniList.GetSequelAsync(currentId, cancellationToken).ConfigureAwait(false);
-                var count = currentEpisodes is > 0 ? currentEpisodes.Value : 0;
-                if (sequelId is not > 0 || count <= 0 || remainingEp <= count)
+                try
                 {
+                    var (sequelId, currentEpisodes) = await aniList.GetSequelAsync(currentId, cancellationToken).ConfigureAwait(false);
+                    var count = currentEpisodes is > 0 ? currentEpisodes.Value : 0;
+                    if (sequelId is not > 0 || count <= 0 || remainingEp <= count)
+                    {
+                        break;
+                    }
+
+                    remainingEp -= count;
+                    currentId = sequelId.Value;
+                    resolvedAnime = await aniList.GetAsync(currentId, cancellationToken).ConfigureAwait(false);
+                    resolvedEp = remainingEp;
+                    logger.LogInformation(
+                        "DirectStream split-cour fallback: aniListId={OrigId} ep={OrigEp} -> sequel aniListId={SeqId} ep={SeqEp}",
+                        aniListId,
+                        ep,
+                        currentId,
+                        resolvedEp);
+                    (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
+                }
+                catch (RateLimitedException ex)
+                {
+                    logger.LogWarning("DirectStream sequel lookup rate-limited for {CurrentId}: {Msg}", currentId, ex.Message);
                     break;
                 }
+                catch (Exception ex) when (ex is ProviderException or HttpRequestException or TimeoutException or OperationCanceledException)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return StatusCode(499);
+                    }
 
-                remainingEp -= count;
-                currentId = sequelId.Value;
-                resolvedAnime = await aniList.GetAsync(currentId, cancellationToken).ConfigureAwait(false);
-                resolvedEp = remainingEp;
-                logger.LogInformation(
-                    "DirectStream split-cour fallback: aniListId={OrigId} ep={OrigEp} -> sequel aniListId={SeqId} ep={SeqEp}",
-                    aniListId,
-                    ep,
-                    currentId,
-                    resolvedEp);
-                (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
+                    logger.LogWarning(ex, "DirectStream sequel hop failed for {CurrentId}", currentId);
+                    break;
+                }
             }
         }
 
@@ -185,7 +215,7 @@ public sealed class DirectStreamController(
                     return (resolved, match.Id, playback.Key);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.LogDebug(ex, "Direct anime resolution failed on {Site} for {AniListId} ep {Ep}", match.Id, anime.Id, ep);
             }
@@ -225,12 +255,29 @@ public sealed class DirectStreamController(
             return cachedResult;
         }
 
-        var film = await tmdb.GetAsync(filmKind, tmdbId, cancellationToken).ConfigureAwait(false);
-        var versions = await filmSources.ResolveAllAsync(
-            film,
-            filmKind == FilmKind.Tv ? season : null,
-            filmKind == FilmKind.Tv ? ep : null,
-            cancellationToken).ConfigureAwait(false);
+        Film film;
+        IReadOnlyList<FilmVersion> versions;
+        try
+        {
+            film = await tmdb.GetAsync(filmKind, tmdbId, cancellationToken).ConfigureAwait(false);
+            versions = await filmSources.ResolveAllAsync(
+                film,
+                filmKind == FilmKind.Tv ? season : null,
+                filmKind == FilmKind.Tv ? ep : null,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (RateLimitedException ex)
+        {
+            return UpstreamRateLimited(ex, $"film:{tmdbId}:{epKey}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(499);
+        }
+        catch (Exception ex) when (ex is ProviderException or HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            return MapUpstreamError(ex, $"film:{tmdbId}:{epKey}");
+        }
 
         var ranked = FilmSources.Rank(versions, FilmSources.MaxHeight, FilmSources.PreferH264);
         var resolved = ranked.SelectMany(v => v.Videos).FirstOrDefault();
@@ -246,6 +293,26 @@ public sealed class DirectStreamController(
             () => Config.Streaming.EnableStreamingChannels && FilmChannel.IsAvailable,
             filmQuality: true);
         return await ServeCachedOrLiveAsync(cacheKey, ticket, resolved, $"film:{tmdbId}:{epKey}", cancellationToken).ConfigureAwait(false);
+    }
+
+    private ObjectResult UpstreamRateLimited(RateLimitedException ex, string label)
+    {
+        var retrySec = Math.Clamp((int)Math.Ceiling((ex.RetryAfter ?? TimeSpan.FromSeconds(30)).TotalSeconds), 5, 120);
+        Response.Headers["Retry-After"] = retrySec.ToString(CultureInfo.InvariantCulture);
+        logger.LogWarning("DirectStream rate-limited for {Label}; returning Retry-After={Retry}s", label, retrySec);
+        return StatusCode(StatusCodes.Status429TooManyRequests, $"Upstream rate limited; retry after {retrySec}s.");
+    }
+
+    private ObjectResult MapUpstreamError(Exception ex, string label)
+    {
+        if (ex is TimeoutException or OperationCanceledException)
+        {
+            logger.LogWarning("DirectStream upstream timeout for {Label}: {Msg}", label, ex.Message);
+            return StatusCode(StatusCodes.Status504GatewayTimeout, "Upstream streaming source timed out.");
+        }
+
+        logger.LogWarning(ex, "DirectStream upstream error for {Label}", label);
+        return StatusCode(StatusCodes.Status502BadGateway, "Upstream streaming source returned an error.");
     }
 
     internal static string SignPayload(PluginConfiguration config, string provider, string episodeId, string mediaId, long exp)

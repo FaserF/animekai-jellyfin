@@ -44,7 +44,7 @@ public sealed class DirectMkvAndSpecialsTests
         pipeArgs.Should().Contain("15000000");
         pipeArgs.Should().Contain("-reconnect_on_network_error");
         pipeArgs.Should().Contain("-reconnect_on_http_error");
-        pipeArgs.Should().Contain("500,502,503,504");
+        pipeArgs.Should().Contain("429,500,502,503,504");
         pipeArgs.Should().Contain("-avoid_negative_ts");
         pipeArgs.Should().Contain("make_zero");
         pipeArgs.Should().Contain("-start_at_zero");
