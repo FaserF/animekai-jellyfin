@@ -99,8 +99,10 @@ public sealed class AniListCatalog(SafeHttp http, ILogger<AniListCatalog> logger
         if (cache.TryGetValue<(int?, int?)>(key, out var found)) return found;
         try
         {
+            using var fastCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            fastCts.CancelAfter(TimeSpan.FromSeconds(8));
             const string q = "query($id:Int){Media(id:$id,type:ANIME){episodes relations{edges{relationType node{id type format}}}}}";
-            using var document = await QueryAsync(q, new { id }, ct);
+            using var document = await QueryAsync(q, new { id }, fastCts.Token);
             var media = document.RootElement.GetProperty("data").GetProperty("Media");
             int? episodes = media.TryGetProperty("episodes", out var epEl) && epEl.ValueKind == JsonValueKind.Number
                 ? epEl.GetInt32()
@@ -128,11 +130,17 @@ public sealed class AniListCatalog(SafeHttp http, ILogger<AniListCatalog> logger
             }
 
             var result = (sequelId, episodes);
-            cache.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TitleLifetime });
+            Store($"sequel/{id}", result, TitleLifetime);
             return result;
         }
         catch (Exception ex) when (IsUpstreamFailure(ex))
         {
+            if (cache.TryGetValue<(int?, int?)>($"stale/sequel/{id}", out var stale))
+            {
+                logger.LogInformation("AniList sequel lookup fell back to stale cache for {Id} ({Reason})", id, ex.GetType().Name);
+                return stale;
+            }
+
             logger.LogDebug(ex, "AniList sequel lookup failed for {Id}", id);
             return (null, null);
         }
@@ -168,9 +176,20 @@ public sealed class AniListCatalog(SafeHttp http, ILogger<AniListCatalog> logger
         var body = JsonSerializer.Serialize(new { query, variables });
         var text = await inflight.GetOrAdd(body, key => new Lazy<Task<string>>(() => SendSharedAsync(key))).Value.WaitAsync(ct);
         var document = JsonDocument.Parse(text);
-        if (document.RootElement.TryGetProperty("errors", out _))
+        if (document.RootElement.TryGetProperty("errors", out var errorsEl))
         {
+            var isRateLimited = errorsEl.ValueKind == JsonValueKind.Array && errorsEl.EnumerateArray().Any(e =>
+                (e.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.Number && st.GetInt32() == 429) ||
+                (e.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String &&
+                 msg.GetString()?.Contains("Too Many Requests", StringComparison.OrdinalIgnoreCase) == true));
             document.Dispose();
+            if (isRateLimited)
+            {
+                budget.Exhaust(DateTime.UtcNow, TimeSpan.FromSeconds(30));
+                logger.LogWarning("AniList returned GraphQL 429; pausing requests for 30s");
+                throw new RateLimitedException("AniList is busy. Please try again shortly.", TimeSpan.FromSeconds(30));
+            }
+
             throw new ProviderException("AniList could not load this catalog. Please try again later.");
         }
         return document;

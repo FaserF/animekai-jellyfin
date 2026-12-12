@@ -61,7 +61,24 @@ public sealed class DirectStreamController(
             return cachedResult;
         }
 
-        var resolvedAnime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
+        Anime resolvedAnime;
+        try
+        {
+            resolvedAnime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RateLimitedException ex)
+        {
+            var cachedAnime = aniList.Cached(aniListId);
+            if (cachedAnime is null)
+            {
+                var retrySec = Math.Clamp((int)Math.Ceiling((ex.RetryAfter ?? TimeSpan.FromSeconds(30)).TotalSeconds), 5, 120);
+                Response.Headers["Retry-After"] = retrySec.ToString(CultureInfo.InvariantCulture);
+                logger.LogWarning("DirectStream AniList 429 for {AniListId} ep {Ep}; returning Retry-After={Retry}s", aniListId, ep, retrySec);
+                return StatusCode(StatusCodes.Status429TooManyRequests, $"AniList rate limited; retry after {retrySec}s.");
+            }
+
+            resolvedAnime = cachedAnime;
+        }
         var resolvedEp = ep;
         var (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
 
