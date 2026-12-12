@@ -133,8 +133,13 @@ public sealed class MusicArtCache(SafeHttp http, ILogger<MusicArtCache> logger)
             if (input is null) return null;
             Directory.CreateDirectory(root);
             System.IO.File.Copy(source, input);
-            var options = new MediaBrowser.Controller.Drawing.ImageProcessingOptions { MaxWidth = step, MaxHeight = step, Quality = 85,
-                SupportedOutputFormats = [MediaBrowser.Model.Drawing.ImageFormat.Jpg] };
+            var options = new MediaBrowser.Controller.Drawing.ImageProcessingOptions
+            {
+                MaxWidth = step,
+                MaxHeight = step,
+                Quality = 85,
+                SupportedOutputFormats = [MediaBrowser.Model.Drawing.ImageFormat.Jpg]
+            };
             var made = await Task.Run(() => encoder.EncodeImage(input, System.IO.File.GetLastWriteTimeUtc(source), temporary, false, null, 85, options,
                 MediaBrowser.Model.Drawing.ImageFormat.Jpg));
             // The encoder hands back the original when it is already small enough.

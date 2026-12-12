@@ -117,7 +117,9 @@ public sealed class ImportController(PlaylistImport importer, MusicLibraryStore 
         var library = await store.ReadAsync(user, ct);
         return Ok(new
         {
-            Enabled = PlaylistImport.Enabled, SpotifyLinks = PlaylistImport.SpotifyLinks, YouTube = false,
+            Enabled = PlaylistImport.Enabled,
+            SpotifyLinks = PlaylistImport.SpotifyLinks,
+            YouTube = false,
             Playlists = library.Playlists.Select(p => new { p.Id, p.Name, Songs = p.Entries.Count, p.Comment, p.Changed, Reimport = ImportReaders.FromSource(p.Source) is not null })
         });
     }

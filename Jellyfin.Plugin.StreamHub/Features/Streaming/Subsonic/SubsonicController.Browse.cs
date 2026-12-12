@@ -150,7 +150,8 @@ public sealed partial class SubsonicController
             if (lookups++ >= 8 || !cached && (!catalog.SpareFor(releaseId) || catalog.DownFor(releaseId) || left <= TimeSpan.Zero)) break;
             try { titles[releaseId] = (await catalog.ReleaseAsync(releaseId, Ct).WaitAsync(cached ? Timeout.InfiniteTimeSpan : left, Ct)).Title; }
             catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or TimeoutException
-                or OperationCanceledException && !Ct.IsCancellationRequested) { break; }
+                or OperationCanceledException && !Ct.IsCancellationRequested)
+            { break; }
         }
         return tracks.Select(t => Song(element, t, titles.GetValueOrDefault(t.ReleaseId, ""), stars));
     }

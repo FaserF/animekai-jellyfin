@@ -343,7 +343,11 @@ public sealed partial class SubsonicController
             if (response is { IsSuccessStatusCode: false }) throw new SubsonicError(0, ticket.Lossless ? "The music catalog could not stream this song." : "YouTube could not stream this song.");
             var start = new ProcessStartInfo(encoder.EncoderPath)
             {
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
             };
             // -copyts keeps the song's own timestamps, so the trim cuts at the real moment wherever the bytes began.
             foreach (var arg in new[] { "-hide_banner", "-loglevel", "error", "-copyts", "-f", ticket.Lossless ? "flac" : "mp4", "-i", "pipe:0", "-map", "0:a:0", "-map_metadata", "-1", "-vn" })

@@ -101,8 +101,14 @@ public sealed class MusicCache(SafeHttp http, ILogger<MusicCache> logger)
                 if (running.Where(e => DateTime.UtcNow - e.Used > TimeSpan.FromSeconds(15)).MinBy(e => e.Used) is not { } idle) return;
                 idle.Stop?.Cancel();
             }
-            var entry = new Entry { Path = System.IO.Path.Combine(root, id + "." + ticket.Container), Container = ticket.Container, Used = DateTime.UtcNow,
-                Stop = new CancellationTokenSource(TimeSpan.FromMinutes(15)), Replaces = upgrade ? known : null };
+            var entry = new Entry
+            {
+                Path = System.IO.Path.Combine(root, id + "." + ticket.Container),
+                Container = ticket.Container,
+                Used = DateTime.UtcNow,
+                Stop = new CancellationTokenSource(TimeSpan.FromMinutes(15)),
+                Replaces = upgrade ? known : null
+            };
             Entries[id] = entry;
             _ = Task.Run(() => DownloadAsync(id, upstream, entry));
         }
@@ -135,8 +141,13 @@ public sealed class MusicCache(SafeHttp http, ILogger<MusicCache> logger)
             }
             // yt-dlp fetches count against the same few downloads at a time as the catalog's.
             if (Entries.Values.Count(e => !e.Complete) >= Downloads + 1) throw new ProviderException("The server is fetching other songs. Try again in a moment.");
-            entry = new Entry { Path = System.IO.Path.Combine(root, id + "." + container), Container = container, Used = DateTime.UtcNow,
-                Stop = CancellationTokenSource.CreateLinkedTokenSource(ct) };
+            entry = new Entry
+            {
+                Path = System.IO.Path.Combine(root, id + "." + container),
+                Container = container,
+                Used = DateTime.UtcNow,
+                Stop = CancellationTokenSource.CreateLinkedTokenSource(ct)
+            };
             Entries[id] = entry;
         }
         // yt-dlp treats a name ending in ".part" as its own and drops it, so it writes under the final name into a

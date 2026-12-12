@@ -185,7 +185,11 @@ public sealed class PlaylistImport(SafeHttp http, MusicCatalog catalog, MusicLib
 
     private static string Origin(string? source) => source?.Split(':')[0] switch
     {
-        "spotify" => "Spotify", "youtube" => "YouTube", "deezer" => "Deezer", "applemusic" => "Apple Music", _ => "a list"
+        "spotify" => "Spotify",
+        "youtube" => "YouTube",
+        "deezer" => "Deezer",
+        "applemusic" => "Apple Music",
+        _ => "a list"
     };
 
     private Task SaveAsync(Guid user, Guid playlist, MusicPlay?[] matched, string comment, CancellationToken ct) => store.UpdateAsync(user, library =>

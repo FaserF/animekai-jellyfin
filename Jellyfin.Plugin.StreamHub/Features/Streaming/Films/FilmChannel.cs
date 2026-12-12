@@ -39,20 +39,27 @@ public sealed class FilmChannel(TmdbCatalog catalog, FilmVersions versions, IHtt
     public string GetCacheKey(string? userId) => $"{userId}-{DateTime.UtcNow.Ticks / TimeSpan.FromMinutes(Math.Clamp(StreamingRuntime.Config.MetadataCacheMinutes, 1, 1440)).Ticks}";
     public InternalChannelFeatures GetChannelFeatures() => new()
     {
-        MediaTypes = [ChannelMediaType.Video], ContentTypes = [ChannelMediaContentType.Movie, ChannelMediaContentType.Episode],
-        AutoRefreshLevels = 0, SupportsContentDownloading = false
+        MediaTypes = [ChannelMediaType.Video],
+        ContentTypes = [ChannelMediaContentType.Movie, ChannelMediaContentType.Episode],
+        AutoRefreshLevels = 0,
+        SupportsContentDownloading = false
     };
     public IEnumerable<ImageType> GetSupportedChannelImages() => [ImageType.Primary];
     public Task<DynamicImageResponse> GetChannelImage(ImageType type, CancellationToken ct) => Task.FromResult(new DynamicImageResponse
     {
-        HasImage = type == ImageType.Primary, Format = ImageFormat.Png,
+        HasImage = type == ImageType.Primary,
+        Format = ImageFormat.Png,
         Stream = typeof(FilmChannel).Assembly.GetManifestResourceStream("Jellyfin.Plugin.StreamHub.Artwork.popcorn.png")
     });
 
     private static ChannelItemInfo Folder(string id, string name, string? overview = null) => new()
     {
-        Id = id, Name = name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Container,
-        Overview = overview ?? "", Tags = ["StreamHub"]
+        Id = id,
+        Name = name,
+        Type = ChannelItemType.Folder,
+        FolderType = ChannelFolderType.Container,
+        Overview = overview ?? "",
+        Tags = ["StreamHub"]
     };
     private static ChannelItemResult Result(IEnumerable<ChannelItemInfo> items)
     {
@@ -97,9 +104,17 @@ public sealed class FilmChannel(TmdbCatalog catalog, FilmVersions versions, IHtt
         if (film.Kind == FilmKind.Movie)
             return new ChannelItemInfo
             {
-                Id = $"movie/{scope}/{film.Id}", Name = film.Title, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
-                ContentType = ChannelMediaContentType.Movie, ImageUrl = film.Image, Overview = film.Overview, ProductionYear = film.Year,
-                RunTimeTicks = film.Runtime is > 0 ? TimeSpan.FromMinutes(film.Runtime.Value).Ticks : null, Tags = ["StreamHub"], ProviderIds = Ids(film)
+                Id = $"movie/{scope}/{film.Id}",
+                Name = film.Title,
+                Type = ChannelItemType.Media,
+                MediaType = ChannelMediaType.Video,
+                ContentType = ChannelMediaContentType.Movie,
+                ImageUrl = film.Image,
+                Overview = film.Overview,
+                ProductionYear = film.Year,
+                RunTimeTicks = film.Runtime is > 0 ? TimeSpan.FromMinutes(film.Runtime.Value).Ticks : null,
+                Tags = ["StreamHub"],
+                ProviderIds = Ids(film)
             };
         var item = Folder($"tv/{scope}/{film.Id}", film.Title, film.Overview);
         item.FolderType = ChannelFolderType.Series;
@@ -143,14 +158,27 @@ public sealed class FilmChannel(TmdbCatalog catalog, FilmVersions versions, IHtt
             {
                 Movie movie => new ChannelItemInfo
                 {
-                    Id = movie.ExternalId, Name = movie.Name, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
-                    ContentType = ChannelMediaContentType.Movie, Overview = movie.Overview, ProductionYear = movie.ProductionYear,
-                    RunTimeTicks = movie.RunTimeTicks, Tags = movie.Tags.ToList(), ProviderIds = movie.ProviderIds
+                    Id = movie.ExternalId,
+                    Name = movie.Name,
+                    Type = ChannelItemType.Media,
+                    MediaType = ChannelMediaType.Video,
+                    ContentType = ChannelMediaContentType.Movie,
+                    Overview = movie.Overview,
+                    ProductionYear = movie.ProductionYear,
+                    RunTimeTicks = movie.RunTimeTicks,
+                    Tags = movie.Tags.ToList(),
+                    ProviderIds = movie.ProviderIds
                 },
                 _ => new ChannelItemInfo
                 {
-                    Id = item.ExternalId, Name = item.Name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Series,
-                    Overview = item.Overview, ProductionYear = item.ProductionYear, Tags = item.Tags.ToList(), ProviderIds = item.ProviderIds
+                    Id = item.ExternalId,
+                    Name = item.Name,
+                    Type = ChannelItemType.Folder,
+                    FolderType = ChannelFolderType.Series,
+                    Overview = item.Overview,
+                    ProductionYear = item.ProductionYear,
+                    Tags = item.Tags.ToList(),
+                    ProviderIds = item.ProviderIds
                 }
             }));
         }
@@ -183,11 +211,20 @@ public sealed class FilmChannel(TmdbCatalog catalog, FilmVersions versions, IHtt
             return Result((await catalog.EpisodesAsync(seriesId, seasonNumber, ct)).Select(episode => new ChannelItemInfo
             {
                 Id = $"ep/{seasonScope}/{seriesId}/{seasonNumber}/{episode.Number}",
-                Name = episode.Name, SeriesName = show.Title, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
-                ContentType = ChannelMediaContentType.Episode, ImageUrl = episode.Image ?? show.Image, Overview = episode.Overview,
-                IndexNumber = episode.Number, ParentIndexNumber = seasonNumber, ProductionYear = episode.Aired?.Year, PremiereDate = episode.Aired,
+                Name = episode.Name,
+                SeriesName = show.Title,
+                Type = ChannelItemType.Media,
+                MediaType = ChannelMediaType.Video,
+                ContentType = ChannelMediaContentType.Episode,
+                ImageUrl = episode.Image ?? show.Image,
+                Overview = episode.Overview,
+                IndexNumber = episode.Number,
+                ParentIndexNumber = seasonNumber,
+                ProductionYear = episode.Aired?.Year,
+                PremiereDate = episode.Aired,
                 RunTimeTicks = (episode.Runtime ?? show.Runtime) is int minutes && minutes > 0 ? TimeSpan.FromMinutes(minutes).Ticks : null,
-                Tags = ["StreamHub"], ProviderIds = new Dictionary<string, string> { ["Custom"] = $"StreamHub-ep-{seriesId}-{seasonNumber}-{episode.Number}" },
+                Tags = ["StreamHub"],
+                ProviderIds = new Dictionary<string, string> { ["Custom"] = $"StreamHub-ep-{seriesId}-{seasonNumber}-{episode.Number}" },
                 Genres = [.. genres]
             }));
         }
