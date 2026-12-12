@@ -88,6 +88,56 @@ public sealed class AniListCatalog(SafeHttp http, ILogger<AniListCatalog> logger
 
     public Anime? Cached(int id) => cache.TryGetValue<Anime>($"{Revision}/anime/{id}", out var found) || cache.TryGetValue("stale/anime/" + id, out found) ? found : null;
 
+    /// <summary>
+    /// Returns the direct TV/TV_SHORT sequel AniList ID (for split-cour seasons like Part 1 -> Part 2)
+    /// and the current entry's episode count, cached for TitleLifetime.
+    /// </summary>
+    public async Task<(int? SequelId, int? CurrentEpisodes)> GetSequelAsync(int id, CancellationToken ct)
+    {
+        if (id <= 0) return (null, null);
+        var key = $"{Revision}/sequel/{id}";
+        if (cache.TryGetValue<(int?, int?)>(key, out var found)) return found;
+        try
+        {
+            const string q = "query($id:Int){Media(id:$id,type:ANIME){episodes relations{edges{relationType node{id type format}}}}}";
+            using var document = await QueryAsync(q, new { id }, ct);
+            var media = document.RootElement.GetProperty("data").GetProperty("Media");
+            int? episodes = media.TryGetProperty("episodes", out var epEl) && epEl.ValueKind == JsonValueKind.Number
+                ? epEl.GetInt32()
+                : null;
+            int? sequelId = null;
+            if (media.TryGetProperty("relations", out var relEl) &&
+                relEl.TryGetProperty("edges", out var edgesEl) &&
+                edgesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var edge in edgesEl.EnumerateArray())
+                {
+                    var relType = edge.TryGetProperty("relationType", out var rt) ? rt.GetString() : null;
+                    if (!string.Equals(relType, "SEQUEL", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!edge.TryGetProperty("node", out var node) || node.ValueKind != JsonValueKind.Object) continue;
+                    var type = node.TryGetProperty("type", out var tEl) ? tEl.GetString() : null;
+                    var format = node.TryGetProperty("format", out var fEl) ? fEl.GetString() : null;
+                    if (!string.Equals(type, "ANIME", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (format is not ("TV" or "TV_SHORT" or "ONA")) continue;
+                    if (node.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number)
+                    {
+                        sequelId = idEl.GetInt32();
+                        break;
+                    }
+                }
+            }
+
+            var result = (sequelId, episodes);
+            cache.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TitleLifetime });
+            return result;
+        }
+        catch (Exception ex) when (IsUpstreamFailure(ex))
+        {
+            logger.LogDebug(ex, "AniList sequel lookup failed for {Id}", id);
+            return (null, null);
+        }
+    }
+
     public async Task PrefetchAsync(IEnumerable<int> ids, CancellationToken ct)
     {
         var missing = ids.Where(id => id > 0 && !cache.TryGetValue($"{Revision}/anime/{id}", out _)).Distinct().ToArray();

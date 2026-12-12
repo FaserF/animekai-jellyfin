@@ -61,41 +61,35 @@ public sealed class DirectStreamController(
             return cachedResult;
         }
 
-        var anime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
-        var siteMatches = await animeSources.SearchAsync(anime, cancellationToken).ConfigureAwait(false);
-        ResolvedVideo? resolved = null;
-        string? resolvedSiteId = null;
-        string? resolvedEpKey = null;
-        foreach (var match in siteMatches)
+        var resolvedAnime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
+        var resolvedEp = ep;
+        var (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
+
+        // Automatic split-cour / sequel resolution (e.g. S02E13..E24 stored against Part 1's AniList ID).
+        if (resolved is null)
         {
-            if (match.Titles.Count == 0)
+            var currentId = aniListId;
+            var remainingEp = ep;
+            for (var hop = 0; hop < 4 && resolved is null; hop++)
             {
-                continue;
-            }
-
-            try
-            {
-                var sourceKey = SourceRegistry.Key(match.Id, match.Titles[0].Id);
-                var eps = await animeSources.EpisodesAsync(sourceKey, anime, cancellationToken).ConfigureAwait(false);
-                var target = eps.FirstOrDefault(e => e.Number == ep) ?? eps.FirstOrDefault(e => Math.Truncate(e.Number) == Math.Truncate(ep));
-                if (target is null)
+                var (sequelId, currentEpisodes) = await aniList.GetSequelAsync(currentId, cancellationToken).ConfigureAwait(false);
+                var count = currentEpisodes is > 0 ? currentEpisodes.Value : (resolvedAnime.Episodes is > 0 ? resolvedAnime.Episodes.Value : 0);
+                if (sequelId is not > 0 || count <= 0 || remainingEp <= count)
                 {
-                    continue;
-                }
-
-                var epKey = SourceRegistry.Key(match.Id, target.Id);
-                var playback = await animeSources.ResolveWithFallbackAsync(anime, target.Number, epKey, cancellationToken).ConfigureAwait(false);
-                resolved = playback.Videos.FirstOrDefault();
-                if (resolved is not null)
-                {
-                    resolvedSiteId = match.Id;
-                    resolvedEpKey = playback.Key;
                     break;
                 }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogDebug(ex, "Direct anime resolution failed on {Site} for {AniListId} ep {Ep}", match.Id, aniListId, ep);
+
+                remainingEp -= count;
+                currentId = sequelId.Value;
+                resolvedAnime = await aniList.GetAsync(currentId, cancellationToken).ConfigureAwait(false);
+                resolvedEp = remainingEp;
+                logger.LogInformation(
+                    "DirectStream split-cour fallback: aniListId={OrigId} ep={OrigEp} -> sequel aniListId={SeqId} ep={SeqEp}",
+                    aniListId,
+                    ep,
+                    currentId,
+                    resolvedEp);
+                (resolved, resolvedSiteId, resolvedEpKey) = await TryResolveEpisodeAcrossSourcesAsync(resolvedAnime, resolvedEp, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -115,7 +109,7 @@ public sealed class DirectStreamController(
         {
             using var dubCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             dubCts.CancelAfter(TimeSpan.FromSeconds(8));
-            var dubPlayback = await animeSources.TryResolveDubAsync(anime, ep, resolvedEpKey, dubCts.Token).ConfigureAwait(false);
+            var dubPlayback = await animeSources.TryResolveDubAsync(resolvedAnime, resolvedEp, resolvedEpKey, dubCts.Token).ConfigureAwait(false);
             var dubResolved = dubPlayback?.Videos.FirstOrDefault();
             if (dubResolved is not null && dubPlayback is not null)
             {
@@ -129,18 +123,58 @@ public sealed class DirectStreamController(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex, "Direct anime dub resolution skipped for {AniListId} ep {Ep}", aniListId, ep);
+            logger.LogDebug(ex, "Direct anime dub resolution skipped for {AniListId} ep {Ep}", resolvedAnime.Id, resolvedEp);
         }
 
         return await ServeCachedOrLiveAsync(
             cacheKey,
             ticket,
             resolved,
-            $"anime:{aniListId}:ep{ep} via {resolvedSiteId}",
+            $"anime:{resolvedAnime.Id}:ep{resolvedEp} (req {aniListId}:ep{ep}) via {resolvedSiteId}",
             cancellationToken,
             dubTicket,
             preferEng && dubTicket is not null,
             audioLang: "jpn").ConfigureAwait(false);
+    }
+
+    private async Task<(ResolvedVideo? Video, string? SiteId, string? EpisodeKey)> TryResolveEpisodeAcrossSourcesAsync(
+        Anime anime,
+        decimal ep,
+        CancellationToken cancellationToken)
+    {
+        var siteMatches = await animeSources.SearchAsync(anime, cancellationToken).ConfigureAwait(false);
+        foreach (var match in siteMatches)
+        {
+            if (match.Titles.Count == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                var sourceKey = SourceRegistry.Key(match.Id, match.Titles[0].Id);
+                var eps = await animeSources.EpisodesAsync(sourceKey, anime, cancellationToken).ConfigureAwait(false);
+                var target = eps.FirstOrDefault(e => e.Number == ep) ?? eps.FirstOrDefault(e => Math.Truncate(e.Number) == Math.Truncate(ep));
+                if (target is null)
+                {
+                    continue;
+                }
+
+                var epKey = SourceRegistry.Key(match.Id, target.Id);
+                var playback = await animeSources.ResolveWithFallbackAsync(anime, target.Number, epKey, cancellationToken).ConfigureAwait(false);
+                var resolved = playback.Videos.FirstOrDefault();
+                if (resolved is not null)
+                {
+                    return (resolved, match.Id, playback.Key);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogDebug(ex, "Direct anime resolution failed on {Site} for {AniListId} ep {Ep}", match.Id, anime.Id, ep);
+            }
+        }
+
+        return (null, null, null);
     }
 
     [HttpGet("film")]
