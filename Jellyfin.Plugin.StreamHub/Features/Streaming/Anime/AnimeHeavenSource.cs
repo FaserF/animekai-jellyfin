@@ -83,7 +83,7 @@ public sealed class AnimeHeavenSource : IAnimeSource
             try { SafeHttp.Validate(url, true); }
             catch (ProviderException) { continue; }
             videos.Add(new ResolvedVideo(url, "source quality", new Dictionary<string, string>
-                { ["Referer"] = Origin.AbsoluteUri, ["Origin"] = "https://animeheaven.me" }, true));
+            { ["Referer"] = Origin.AbsoluteUri, ["Origin"] = "https://animeheaven.me" }, true));
         }
         // The player rotates its primary CDN and includes backup hosts. An unreviewed
         // primary must not invalidate a known backup; never request the unknown link.

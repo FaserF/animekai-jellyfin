@@ -321,7 +321,7 @@ public class NewznabIndexerService
                     {
                         Queries = new System.Collections.ObjectModel.Collection<QueryFieldsDto>
                         {
-                            new() { Fields = new System.Collections.ObjectModel.Collection<QueryFieldType> { QueryFieldType.Topic, QueryFieldType.Title }, Query = resolvedQuery }
+                            new() { Fields = new System.Collections.ObjectModel.Collection<QueryFieldType> { QueryFieldType.Topic, QueryFieldType.Title }, Query = resolvedQuery ?? string.Empty }
                         },
                         SortBy = SortBy.Timestamp,
                         SortOrder = SortOrder.Desc,

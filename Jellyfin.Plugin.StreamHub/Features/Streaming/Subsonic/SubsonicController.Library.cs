@@ -90,7 +90,8 @@ public sealed partial class SubsonicController
             MusicArtistPage page;
             try { page = await catalog.ArtistAsync(artistId, Ct); }
             catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or IOException or RegexMatchTimeoutException
-                or OperationCanceledException && !Ct.IsCancellationRequested) { continue; }
+                or OperationCanceledException && !Ct.IsCancellationRequested)
+            { continue; }
             // The catalog lists a clean edit next to the explicit album; one entry per title and length is enough.
             foreach (var release in page.Releases.GroupBy(r => (r.Title.ToLowerInvariant(), r.Type, r.TrackCount)).Select(g => g.First()).Take(GrowthAlbums))
                 if (listed.Add(release.Id))
@@ -118,7 +119,8 @@ public sealed partial class SubsonicController
     {
         try { await catalog.ArtistAsync(artistId, CancellationToken.None); }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or OperationCanceledException or IOException
-            or RegexMatchTimeoutException) { }
+            or RegexMatchTimeoutException)
+        { }
     }
 
     private static List<MusicArtistRef> Artists(MusicLibrary library) => library.StarredArtists.Select(s => s.Artist)

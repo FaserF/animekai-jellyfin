@@ -266,7 +266,9 @@ public static class DtoConverter
 
             subtitleUrls.Add(new SubtitleUrlDto
             {
-                Url = url, Type = DetermineSubtitleType(url), Language = null // Unknown language
+                Url = url,
+                Type = DetermineSubtitleType(url),
+                Language = null // Unknown language
             });
         }
 

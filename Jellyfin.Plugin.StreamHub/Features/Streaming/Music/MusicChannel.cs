@@ -36,20 +36,27 @@ public sealed class MusicChannel(MusicCatalog catalog, MusicAudio sources, Music
         + DateTime.UtcNow.Ticks / TimeSpan.FromMinutes(Math.Clamp(StreamingRuntime.Config.MetadataCacheMinutes, 1, 1440)).Ticks;
     public InternalChannelFeatures GetChannelFeatures() => new()
     {
-        MediaTypes = [ChannelMediaType.Audio], ContentTypes = [ChannelMediaContentType.Song],
-        AutoRefreshLevels = 0, SupportsContentDownloading = false
+        MediaTypes = [ChannelMediaType.Audio],
+        ContentTypes = [ChannelMediaContentType.Song],
+        AutoRefreshLevels = 0,
+        SupportsContentDownloading = false
     };
     public IEnumerable<ImageType> GetSupportedChannelImages() => [ImageType.Primary];
     public Task<DynamicImageResponse> GetChannelImage(ImageType type, CancellationToken ct) => Task.FromResult(new DynamicImageResponse
     {
-        HasImage = type == ImageType.Primary, Format = ImageFormat.Png,
+        HasImage = type == ImageType.Primary,
+        Format = ImageFormat.Png,
         Stream = typeof(MusicChannel).Assembly.GetManifestResourceStream("Jellyfin.Plugin.StreamHub.Artwork.music.png")
     });
 
     private static ChannelItemInfo Folder(string id, string name, string? overview = null) => new()
     {
-        Id = id, Name = name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Container,
-        Overview = overview ?? "", Tags = ["StreamHub"]
+        Id = id,
+        Name = name,
+        Type = ChannelItemType.Folder,
+        FolderType = ChannelFolderType.Container,
+        Overview = overview ?? "",
+        Tags = ["StreamHub"]
     };
     private static ChannelItemResult Result(IEnumerable<ChannelItemInfo> items)
     {
@@ -67,28 +74,47 @@ public sealed class MusicChannel(MusicCatalog catalog, MusicAudio sources, Music
     public static ChannelItemInfo Artist(MusicArtistPage artist) => Artist(artist, "");
     private static ChannelItemInfo Artist(MusicArtistPage artist, string scope) => new()
     {
-        Id = scope.Length == 0 ? $"artist/{artist.Id}" : $"{scope}artist/{artist.Id}", Name = artist.Name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.MusicArtist,
-        ImageUrl = artist.Image, Overview = artist.Bio, Tags = ["StreamHub"],
+        Id = scope.Length == 0 ? $"artist/{artist.Id}" : $"{scope}artist/{artist.Id}",
+        Name = artist.Name,
+        Type = ChannelItemType.Folder,
+        FolderType = ChannelFolderType.MusicArtist,
+        ImageUrl = artist.Image,
+        Overview = artist.Bio,
+        Tags = ["StreamHub"],
         ProviderIds = new Dictionary<string, string> { ["Custom"] = $"StreamHub-artist-{artist.Id}" }
     };
 
     public static ChannelItemInfo Album(MusicRelease release, string scope) => new()
     {
-        Id = $"album/{scope}/{release.Id}", Name = release.Title, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.MusicAlbum,
-        ImageUrl = release.Artwork, ProductionYear = release.Date?.Year, PremiereDate = release.Date,
+        Id = $"album/{scope}/{release.Id}",
+        Name = release.Title,
+        Type = ChannelItemType.Folder,
+        FolderType = ChannelFolderType.MusicAlbum,
+        ImageUrl = release.Artwork,
+        ProductionYear = release.Date?.Year,
+        PremiereDate = release.Date,
         Overview = string.Join(" · ", new[] { Kind(release.Type), release.Label }.OfType<string>()),
-        Artists = release.Artists.Select(a => a.Name).ToList(), AlbumArtists = release.Artists.Select(a => a.Name).ToList(),
-        Tags = ["StreamHub"], ProviderIds = new Dictionary<string, string> { ["Custom"] = $"StreamHub-album-{release.Id}" }
+        Artists = release.Artists.Select(a => a.Name).ToList(),
+        AlbumArtists = release.Artists.Select(a => a.Name).ToList(),
+        Tags = ["StreamHub"],
+        ProviderIds = new Dictionary<string, string> { ["Custom"] = $"StreamHub-album-{release.Id}" }
     };
 
     public static ChannelItemInfo Track(MusicTrack track, string scope, IReadOnlyList<MusicArtistRef>? albumArtists = null) => new()
     {
-        Id = $"track/{scope}/{track.ReleaseId}/{track.Id}", Name = track.Title, Type = ChannelItemType.Media,
-        MediaType = ChannelMediaType.Audio, ContentType = ChannelMediaContentType.Song, ImageUrl = track.Artwork,
+        Id = $"track/{scope}/{track.ReleaseId}/{track.Id}",
+        Name = track.Title,
+        Type = ChannelItemType.Media,
+        MediaType = ChannelMediaType.Audio,
+        ContentType = ChannelMediaContentType.Song,
+        ImageUrl = track.Artwork,
         RunTimeTicks = track.DurationMs is > 0 ? TimeSpan.FromMilliseconds(track.DurationMs.Value).Ticks : null,
-        IndexNumber = track.Number, ParentIndexNumber = track.Disc,
-        Artists = track.Artists.Select(a => a.Name).ToList(), AlbumArtists = (albumArtists ?? track.Artists).Select(a => a.Name).ToList(),
-        Tags = ["StreamHub"], ProviderIds = Ids(track)
+        IndexNumber = track.Number,
+        ParentIndexNumber = track.Disc,
+        Artists = track.Artists.Select(a => a.Name).ToList(),
+        AlbumArtists = (albumArtists ?? track.Artists).Select(a => a.Name).ToList(),
+        Tags = ["StreamHub"],
+        ProviderIds = Ids(track)
     };
     // The custom ID lets favourites and play counts follow a track between listings.
     public static Dictionary<string, string> Ids(MusicTrack track)
@@ -301,20 +327,41 @@ public sealed class MusicChannel(MusicCatalog catalog, MusicAudio sources, Music
     {
         MusicArtist artist => new ChannelItemInfo
         {
-            Id = artist.ExternalId, Name = artist.Name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.MusicArtist,
-            Overview = artist.Overview, Tags = artist.Tags.ToList(), ProviderIds = artist.ProviderIds
+            Id = artist.ExternalId,
+            Name = artist.Name,
+            Type = ChannelItemType.Folder,
+            FolderType = ChannelFolderType.MusicArtist,
+            Overview = artist.Overview,
+            Tags = artist.Tags.ToList(),
+            ProviderIds = artist.ProviderIds
         },
         MusicAlbum album => new ChannelItemInfo
         {
-            Id = album.ExternalId, Name = album.Name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.MusicAlbum,
-            Overview = album.Overview, ProductionYear = album.ProductionYear, PremiereDate = album.PremiereDate,
-            AlbumArtists = album.AlbumArtists.ToList(), Artists = album.Artists.ToList(), Tags = album.Tags.ToList(), ProviderIds = album.ProviderIds
+            Id = album.ExternalId,
+            Name = album.Name,
+            Type = ChannelItemType.Folder,
+            FolderType = ChannelFolderType.MusicAlbum,
+            Overview = album.Overview,
+            ProductionYear = album.ProductionYear,
+            PremiereDate = album.PremiereDate,
+            AlbumArtists = album.AlbumArtists.ToList(),
+            Artists = album.Artists.ToList(),
+            Tags = album.Tags.ToList(),
+            ProviderIds = album.ProviderIds
         },
         Audio audio => new ChannelItemInfo
         {
-            Id = audio.ExternalId, Name = audio.Name, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Audio,
-            ContentType = ChannelMediaContentType.Song, RunTimeTicks = audio.RunTimeTicks, IndexNumber = audio.IndexNumber,
-            Artists = audio.Artists.ToList(), AlbumArtists = audio.AlbumArtists.ToList(), Tags = audio.Tags.ToList(), ProviderIds = audio.ProviderIds
+            Id = audio.ExternalId,
+            Name = audio.Name,
+            Type = ChannelItemType.Media,
+            MediaType = ChannelMediaType.Audio,
+            ContentType = ChannelMediaContentType.Song,
+            RunTimeTicks = audio.RunTimeTicks,
+            IndexNumber = audio.IndexNumber,
+            Artists = audio.Artists.ToList(),
+            AlbumArtists = audio.AlbumArtists.ToList(),
+            Tags = audio.Tags.ToList(),
+            ProviderIds = audio.ProviderIds
         },
         _ => null
     };

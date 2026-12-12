@@ -60,13 +60,25 @@ public class StoragePathResolver
             var lastSeg = trimmed.LastIndexOfAny(['/', '\\']) is var idx && idx >= 0 ? trimmed[(idx + 1)..] : trimmed;
             var physical = NormalizePath(string.Equals(lastSeg, season, StringComparison.OrdinalIgnoreCase) ? trimmed : JoinPath(trimmed, season));
             var useSym = config.EnableSymlink && !IsSameOrNestedPath(targetSeasonPath, physical);
-            return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = physical, UseSymlink = useSym, DetectionMode = "Manual",
-                Reason = useSym ? $"Using manual DedicatedStoragePath '{physical}'." : $"Writing directly to '{physical}'." };
+            return new()
+            {
+                TargetSeasonPath = targetSeasonPath,
+                PhysicalStoragePath = physical,
+                UseSymlink = useSym,
+                DetectionMode = "Manual",
+                Reason = useSym ? $"Using manual DedicatedStoragePath '{physical}'." : $"Writing directly to '{physical}'."
+            };
         }
 
         if (string.Equals(config.SyncMode, "Download", StringComparison.OrdinalIgnoreCase))
-            return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = targetSeasonPath, UseSymlink = false, DetectionMode = "Download (Library Target)",
-                Reason = "Download mode stores full MP4 videos directly in the library season directory unless DedicatedStoragePath is explicitly set." };
+            return new()
+            {
+                TargetSeasonPath = targetSeasonPath,
+                PhysicalStoragePath = targetSeasonPath,
+                UseSymlink = false,
+                DetectionMode = "Download (Library Target)",
+                Reason = "Download mode stores full MP4 videos directly in the library season directory unless DedicatedStoragePath is explicitly set."
+            };
 
         if (!config.EnableSymlink)
             return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = targetSeasonPath, UseSymlink = false, DetectionMode = "Direct", Reason = "Symlink storage is disabled." };
@@ -89,8 +101,14 @@ public class StoragePathResolver
             {
                 var physical = JoinPath(candidate, "rezero", season);
                 if (IsValidLocalRoot(candidate, mounts) && !IsSameOrNestedPath(targetSeasonPath, physical))
-                    return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = physical, UseSymlink = true, DetectionMode = "Auto (Local Media Root)",
-                        Reason = $"Series sits on union/remote mount ({seriesMount?.FileSystemType ?? "network"}); using local root '{candidate}'." };
+                    return new()
+                    {
+                        TargetSeasonPath = targetSeasonPath,
+                        PhysicalStoragePath = physical,
+                        UseSymlink = true,
+                        DetectionMode = "Auto (Local Media Root)",
+                        Reason = $"Series sits on union/remote mount ({seriesMount?.FileSystemType ?? "network"}); using local root '{candidate}'."
+                    };
             }
         }
         else
@@ -100,8 +118,14 @@ public class StoragePathResolver
             {
                 var physical = JoinPath(parentOfLib, "rezero", season);
                 if (!IsSameOrNestedPath(targetSeasonPath, physical))
-                    return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = physical, UseSymlink = true, DetectionMode = "Auto (Local Media Root)",
-                        Reason = $"Using local sibling storage root '{parentOfLib}' outside TV library root." };
+                    return new()
+                    {
+                        TargetSeasonPath = targetSeasonPath,
+                        PhysicalStoragePath = physical,
+                        UseSymlink = true,
+                        DetectionMode = "Auto (Local Media Root)",
+                        Reason = $"Using local sibling storage root '{parentOfLib}' outside TV library root."
+                    };
             }
         }
 
@@ -113,8 +137,14 @@ public class StoragePathResolver
             var physical = JoinPath(appData, "rezero", season);
             if (!IsRemoteOrUnion(appMount) && !_isNetworkPath(appReal) && (appMount == null || (!appMount.IsReadOnly && !IsRootOverlay(appMount))) &&
                 _isDirectoryWritable(appData) && !IsSameOrNestedPath(targetSeasonPath, physical))
-                return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = physical, UseSymlink = true, DetectionMode = "Auto (AppData)",
-                    Reason = $"Using persistent Jellyfin AppData '{appData}'." };
+                return new()
+                {
+                    TargetSeasonPath = targetSeasonPath,
+                    PhysicalStoragePath = physical,
+                    UseSymlink = true,
+                    DetectionMode = "Auto (AppData)",
+                    Reason = $"Using persistent Jellyfin AppData '{appData}'."
+                };
         }
 
         return new() { TargetSeasonPath = targetSeasonPath, PhysicalStoragePath = targetSeasonPath, UseSymlink = false, DetectionMode = "Direct", Reason = "Fallback to direct writes inside series season directory." };

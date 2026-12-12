@@ -52,7 +52,8 @@ public sealed class MusicRadio(SafeHttp http, MusicCatalog catalog) : IDisposabl
             // One similar artist the catalog cannot load leaves a shorter mix, not none.
             try { lists.Add(new Queue<MusicTrack>(Shuffle((await catalog.ArtistAsync(other.Id, ct)).TopTracks, artist.Id).Take(5))); }
             catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or RegexMatchTimeoutException
-                or OperationCanceledException && !ct.IsCancellationRequested) { if (catalog.DownFor(other.Id)) break; }
+                or OperationCanceledException && !ct.IsCancellationRequested)
+            { if (catalog.DownFor(other.Id)) break; }
         }
         var mix = new List<MusicTrack>();
         while (mix.Count < count * 2 && lists.Any(l => l.Count > 0))
@@ -115,7 +116,8 @@ public sealed class MusicRadio(SafeHttp http, MusicCatalog catalog) : IDisposabl
                 .Artists.FirstOrDefault(a => NameKey(a.Name) == NameKey(name)) is { } page ? new MusicArtistRef(page.Id, page.Name) : null;
         }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or RegexMatchTimeoutException or TimeoutException
-            or OperationCanceledException && !ct.IsCancellationRequested) { return (null, false); }
+            or OperationCanceledException && !ct.IsCancellationRequested)
+        { return (null, false); }
         Keep(key, match, Days);
         return (match, true);
     }

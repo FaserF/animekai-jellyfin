@@ -37,20 +37,27 @@ public sealed class AnimeChannel(AniListCatalog catalog, SourceRegistry sources,
     public string GetCacheKey(string? userId) => $"{DataVersion}-{userId}-{sources.Health.Key}-{DateTime.UtcNow.Ticks / TimeSpan.FromMinutes(Math.Clamp(StreamingRuntime.Config.MetadataCacheMinutes, 1, 1440)).Ticks}";
     public InternalChannelFeatures GetChannelFeatures() => new()
     {
-        MediaTypes = [ChannelMediaType.Video], ContentTypes = [ChannelMediaContentType.Episode],
-        AutoRefreshLevels = 0, SupportsContentDownloading = false
+        MediaTypes = [ChannelMediaType.Video],
+        ContentTypes = [ChannelMediaContentType.Episode],
+        AutoRefreshLevels = 0,
+        SupportsContentDownloading = false
     };
     public IEnumerable<ImageType> GetSupportedChannelImages() => [ImageType.Primary];
     public Task<DynamicImageResponse> GetChannelImage(ImageType type, CancellationToken ct) => Task.FromResult(new DynamicImageResponse
     {
-        HasImage = type == ImageType.Primary, Format = ImageFormat.Png,
+        HasImage = type == ImageType.Primary,
+        Format = ImageFormat.Png,
         Stream = typeof(AnimeChannel).Assembly.GetManifestResourceStream("Jellyfin.Plugin.StreamHub.Artwork.anime.png")
     });
 
     private static ChannelItemInfo Folder(string id, string name, string? overview = null) => new()
     {
-        Id = id, Name = name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Container,
-        Overview = overview ?? "", Tags = ["StreamHub"]
+        Id = id,
+        Name = name,
+        Type = ChannelItemType.Folder,
+        FolderType = ChannelFolderType.Container,
+        Overview = overview ?? "",
+        Tags = ["StreamHub"]
     };
     private static ChannelItemResult Result(IEnumerable<ChannelItemInfo> items)
     {
@@ -82,11 +89,19 @@ public sealed class AnimeChannel(AniListCatalog catalog, SourceRegistry sources,
                 var saved = library.GetItemList(new InternalItemsQuery { ParentId = parent, Recursive = false }).OfType<Episode>();
                 return Result(saved.Select(item => new ChannelItemInfo
                 {
-                    Id = item.ExternalId, Name = item.Name, Type = ChannelItemType.Media,
-                    MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
-                    SeriesName = item.SeriesName, Overview = item.Overview, IndexNumber = item.IndexNumber,
-                    ParentIndexNumber = item.ParentIndexNumber, ProductionYear = item.ProductionYear,
-                    RunTimeTicks = item.RunTimeTicks, Tags = item.Tags.ToList(), ProviderIds = item.ProviderIds
+                    Id = item.ExternalId,
+                    Name = item.Name,
+                    Type = ChannelItemType.Media,
+                    MediaType = ChannelMediaType.Video,
+                    ContentType = ChannelMediaContentType.Episode,
+                    SeriesName = item.SeriesName,
+                    Overview = item.Overview,
+                    IndexNumber = item.IndexNumber,
+                    ParentIndexNumber = item.ParentIndexNumber,
+                    ProductionYear = item.ProductionYear,
+                    RunTimeTicks = item.RunTimeTicks,
+                    Tags = item.Tags.ToList(),
+                    ProviderIds = item.ProviderIds
                 }).Append(status));
             }
             return Result([status]);
@@ -122,10 +137,16 @@ public sealed class AnimeChannel(AniListCatalog catalog, SourceRegistry sources,
             var saved = library.GetItemList(new InternalItemsQuery { ParentId = parentId, Recursive = false });
             return Result(saved.OfType<Series>().Select(item => new ChannelItemInfo
             {
-                Id = item.ExternalId, Name = item.Name, Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Series,
+                Id = item.ExternalId,
+                Name = item.Name,
+                Type = ChannelItemType.Folder,
+                FolderType = ChannelFolderType.Series,
                 // Return cleared items too: Jellyfin reconciles this list by deleting omitted entities.
                 // The result filter hides cleared series while preserving episode IDs and user data.
-                Overview = item.Overview, ProductionYear = item.ProductionYear, Tags = item.Tags.ToList(), ProviderIds = item.ProviderIds
+                Overview = item.Overview,
+                ProductionYear = item.ProductionYear,
+                Tags = item.Tags.ToList(),
+                ProviderIds = item.ProviderIds
             }));
         }
         if (parts is ["catalog", var category, var pageText] && int.TryParse(pageText, out var page))
@@ -237,15 +258,20 @@ public sealed class AnimeChannel(AniListCatalog catalog, SourceRegistry sources,
         {
             Id = $"episode/{scope}/{anime.Id}/{SourceRegistry.Key(provider, episode.Id)}",
             Name = $"{episode.Number.ToString(CultureInfo.InvariantCulture)} · {episode.Title}",
-            SeriesName = anime.Title, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
+            SeriesName = anime.Title,
+            Type = ChannelItemType.Media,
+            MediaType = ChannelMediaType.Video,
             // Episode cards are wide, so the banner fits them better than the tall poster.
-            ContentType = ChannelMediaContentType.Episode, ImageUrl = anime.Banner ?? anime.Image,
+            ContentType = ChannelMediaContentType.Episode,
+            ImageUrl = anime.Banner ?? anime.Image,
             Overview = provider == "zoko" ? $"Japanese audio · English subtitles (selectable) · {name}" : $"Japanese audio · English subtitles (embedded in the video) · {name}",
             IndexNumber = episode.Number == decimal.Truncate(episode.Number) ? (int)episode.Number : null,
-            ParentIndexNumber = season, ProductionYear = anime.Year,
+            ParentIndexNumber = season,
+            ProductionYear = anime.Year,
             RunTimeTicks = anime.Duration is > 0 ? TimeSpan.FromMinutes(anime.Duration.Value).Ticks : null,
             // The AniFin provider key predates the rename; watch state is matched on it.
-            Tags = ["StreamHub"], ProviderIds = new Dictionary<string, string> { ["AniFinEpisode"] = SourceRegistry.Key(provider, episode.Id) }
+            Tags = ["StreamHub"],
+            ProviderIds = new Dictionary<string, string> { ["AniFinEpisode"] = SourceRegistry.Key(provider, episode.Id) }
         }).Select(item => { Describe(anime, item, banner: false); return item; }));
     }
 
