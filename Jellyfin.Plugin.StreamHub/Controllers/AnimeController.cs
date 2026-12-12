@@ -464,6 +464,30 @@ public class AnimeController : ControllerBase
             return Ok();
         }
 
+        if (System.IO.File.Exists($"{cachePath}.part") &&
+            !(Request.Headers.TryGetValue("Range", out var initRange) &&
+              initRange.ToString().StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
+              !initRange.ToString().StartsWith("bytes=0-", StringComparison.OrdinalIgnoreCase)))
+        {
+            var inFlightTask = MkvRemuxHelper.EnsureConsumetMkvAsync(consumetUrl, provider, episodeId, cat, _logger, CancellationToken.None, ytDub, ytDubAudioUrl);
+            try
+            {
+                var finished = await Task.WhenAny(inFlightTask, Task.Delay(TimeSpan.FromSeconds(8), cancellationToken)).ConfigureAwait(false);
+                if (finished == inFlightTask)
+                {
+                    var readyPath = await inFlightTask.ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
+                    {
+                        return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return StatusCode(499);
+            }
+        }
+
         if (Request.Headers.TryGetValue("Range", out var rangeValues))
         {
             var rangeStr = rangeValues.ToString();

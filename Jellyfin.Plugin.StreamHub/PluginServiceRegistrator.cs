@@ -31,6 +31,7 @@ using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Media;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Metadata;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Services.Subscriptions;
 using Jellyfin.Plugin.StreamHub.Providers.Mediathek.Tasks;
+using Jellyfin.Plugin.StreamHub.Providers.Misc;
 using Jellyfin.Plugin.StreamHub.Providers.Movies;
 using MediathekView.Api;
 using MediathekView.Api.External;
@@ -40,6 +41,7 @@ using Jellyfin.Plugin.StreamHub.Providers.NarutoKai;
 using Jellyfin.Plugin.StreamHub.Providers.OnePace;
 using Jellyfin.Plugin.StreamHub.Providers.Rezero;
 using Jellyfin.Plugin.StreamHub.Services;
+using Jellyfin.Plugin.StreamHub.Services.Misc;
 using Jellyfin.Plugin.StreamHub.Services.Recommendations;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
@@ -330,6 +332,32 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MediaBrowser.Controller.Library.ISearchProvider>(provider => provider.GetRequiredService<FilmSearch>());
         serviceCollection.AddSingleton<MediaBrowser.Controller.Library.ISearchProvider, MusicSearch>();
         serviceCollection.AddSingleton<Services.Newsletter.JellyfinNewsletterService>();
+        serviceCollection.AddHttpClient<MediaFeedAlphaClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Jellyfin.Plugin.StreamHub/1.3");
+        });
+        serviceCollection.AddHttpClient<MediaFeedBetaClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Jellyfin.Plugin.StreamHub/1.3");
+        });
+        serviceCollection.AddHttpClient<AnimatedFeedClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Jellyfin.Plugin.StreamHub/1.3");
+        });
+        serviceCollection.AddHttpClient<MediaFeedGammaClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Jellyfin.Plugin.StreamHub/1.3");
+        });
+        serviceCollection.AddSingleton<IMiscVideoProvider>(provider => provider.GetRequiredService<MediaFeedAlphaClient>());
+        serviceCollection.AddSingleton<IMiscVideoProvider>(provider => provider.GetRequiredService<MediaFeedBetaClient>());
+        serviceCollection.AddSingleton<IMiscVideoProvider>(provider => provider.GetRequiredService<MediaFeedGammaClient>());
+        serviceCollection.AddSingleton<IMiscVideoProvider>(provider => provider.GetRequiredService<AnimatedFeedClient>());
+        serviceCollection.AddSingleton<MiscLibraryService>();
+        serviceCollection.AddSingleton<MiscSyncService>();
         serviceCollection.AddScoped<ContentAccess>();
         serviceCollection.AddScoped<ChannelAccessFilter>();
         serviceCollection.AddScoped<ArtworkAccess>();

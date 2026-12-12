@@ -7,6 +7,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using Jellyfin.Data.Enums;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamHub.Services;
@@ -27,7 +31,8 @@ internal static class AnimeInlineSpecialsLinker
         string storageRoot,
         IReadOnlyList<string> tvRoots,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ILibraryManager? libraryManager = null)
     {
         var allTvRoots = tvRoots
             .Append(AnimeStorageLinker.ResolveTvStorageRoot(storageRoot))
@@ -102,6 +107,12 @@ internal static class AnimeInlineSpecialsLinker
             {
                 // Ignore transient FUSE errors
             }
+        }
+
+        // 4. Also link Season 00 episodes directly in Jellyfin's library DB (handles .strm episodes without .nfo files)
+        if (libraryManager != null)
+        {
+            placedSpecials += await SyncLibrarySeasonZeroSpecialsAsync(libraryManager, logger, cancellationToken).ConfigureAwait(false);
         }
 
         if (linkedMovies > 0 || placedSpecials > 0)
@@ -429,6 +440,144 @@ internal static class AnimeInlineSpecialsLinker
 
         list.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
         return list;
+    }
+
+    internal static async Task<int> SyncLibrarySeasonZeroSpecialsAsync(
+        ILibraryManager libraryManager,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var allEpisodes = libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Episode },
+            IsVirtualItem = false,
+            Recursive = true
+        }).OfType<Episode>().ToList();
+
+        if (allEpisodes.Count == 0)
+        {
+            return 0;
+        }
+
+        var updated = 0;
+        foreach (var group in allEpisodes.Where(e => !e.SeriesId.Equals(Guid.Empty)).GroupBy(e => e.SeriesId))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var episodes = group.ToList();
+            var specials = episodes.Where(e => e.ParentIndexNumber == 0).ToList();
+            if (specials.Count == 0)
+            {
+                continue;
+            }
+
+            var regular = new List<(string AirDate, int Season, int Episode)>();
+            var maxRegularSeason = 0;
+            foreach (var ep in episodes)
+            {
+                if (ep.ParentIndexNumber is > 0 and var s)
+                {
+                    if (s > maxRegularSeason) maxRegularSeason = s;
+                    if (ep.IndexNumber is > 0 and var e && ep.PremiereDate.HasValue)
+                    {
+                        regular.Add((ep.PremiereDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), s, e));
+                    }
+                }
+            }
+
+            var seriesDir = libraryManager.GetItemById(group.Key)?.Path;
+            if (string.IsNullOrWhiteSpace(seriesDir))
+            {
+                var samplePath = episodes.Select(e => e.Path).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+                seriesDir = string.IsNullOrWhiteSpace(samplePath)
+                    ? null
+                    : Path.GetDirectoryName(Path.GetDirectoryName(samplePath));
+            }
+            if (!string.IsNullOrWhiteSpace(seriesDir) && Directory.Exists(seriesDir))
+            {
+                var seen = new HashSet<(int, int)>(regular.Select(r => (r.Season, r.Episode)));
+                foreach (var nfoEp in CollectRegularEpisodeDates(seriesDir))
+                {
+                    if (seen.Add((nfoEp.Season, nfoEp.Episode)))
+                    {
+                        regular.Add(nfoEp);
+                    }
+                }
+
+                maxRegularSeason = Math.Max(maxRegularSeason, GetHighestRegularSeason(seriesDir));
+            }
+
+            if (regular.Count == 0 && maxRegularSeason <= 0)
+            {
+                continue;
+            }
+
+            regular.Sort((a, b) => string.CompareOrdinal(a.AirDate, b.AirDate));
+
+            foreach (var sp in specials)
+            {
+                if (IsFanEditEpisode(sp.Path, sp.Name, sp.SeriesName))
+                {
+                    continue;
+                }
+
+                if (sp.AirsBeforeSeasonNumber is > 0 || sp.AirsAfterSeasonNumber is > 0)
+                {
+                    continue;
+                }
+
+                var aired = sp.PremiereDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(aired) && sp.ProductionYear is >= 1900)
+                {
+                    aired = $"{sp.ProductionYear.Value}-07-01";
+                }
+
+                var (beforeSeason, beforeEp, afterSeason) = ComputeInlinePlacement(aired, regular);
+                if (beforeSeason is > 0 && beforeEp is > 0)
+                {
+                    sp.AirsBeforeSeasonNumber = beforeSeason.Value;
+                    sp.AirsBeforeEpisodeNumber = beforeEp.Value;
+                    sp.AirsAfterSeasonNumber = null;
+                }
+                else if (afterSeason is > 0)
+                {
+                    sp.AirsAfterSeasonNumber = afterSeason.Value;
+                    sp.AirsBeforeSeasonNumber = null;
+                    sp.AirsBeforeEpisodeNumber = null;
+                }
+                else if (maxRegularSeason > 0)
+                {
+                    sp.AirsAfterSeasonNumber = maxRegularSeason;
+                    sp.AirsBeforeSeasonNumber = null;
+                    sp.AirsBeforeEpisodeNumber = null;
+                }
+                else
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await libraryManager.UpdateItemAsync(sp, sp.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+                    updated++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Could not update inline placement for Season 00 episode {Name}", sp.Name);
+                }
+            }
+        }
+
+        return updated;
+    }
+
+    private static bool IsFanEditEpisode(string? path, string? title, string? showTitle)
+    {
+        var combined = $"{path} {title} {showTitle}";
+        return combined.Contains("[Arc ", StringComparison.OrdinalIgnoreCase) ||
+               combined.Contains("The Perfect Run", StringComparison.OrdinalIgnoreCase) ||
+               combined.Contains("One Pace", StringComparison.OrdinalIgnoreCase) ||
+               combined.Contains("Naruto Kai", StringComparison.OrdinalIgnoreCase) ||
+               combined.Contains("Bleach Kai", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string CleanTitleKey(string s)

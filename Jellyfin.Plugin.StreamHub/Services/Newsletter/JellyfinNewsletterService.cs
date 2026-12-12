@@ -314,6 +314,16 @@ public sealed class JellyfinNewsletterService
         {
             return true;
         }
+        var miscLibrary = string.IsNullOrWhiteSpace(config.MiscLibraryName) ? "Z-Misc" : config.MiscLibraryName.Trim();
+        var miscPath = string.IsNullOrWhiteSpace(config.MiscStoragePath) ? "/data/z-misc" : config.MiscStoragePath.Trim();
+        var miscTag = string.IsNullOrWhiteSpace(config.MiscItemTag) ? "hidden-user" : config.MiscItemTag.Trim();
+        if (string.Equals(folderName, miscLibrary, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(path) && path.Contains(miscPath, StringComparison.OrdinalIgnoreCase)) ||
+            (item.Tags ?? Array.Empty<string>()).Any(t => string.Equals(t, miscTag, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
         if (config.NewsletterExcludeYouTube &&
             (path.Contains("youtube", StringComparison.OrdinalIgnoreCase) ||
              folderName.Contains("YouTube", StringComparison.OrdinalIgnoreCase)))

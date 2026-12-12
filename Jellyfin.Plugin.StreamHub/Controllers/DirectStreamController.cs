@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.StreamHub.Configuration;
 using Jellyfin.Plugin.StreamHub.Features.Streaming;
+using Jellyfin.Plugin.StreamHub.Providers.Misc;
+using Jellyfin.Plugin.StreamHub.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -22,13 +24,15 @@ public sealed class DirectStreamController(
     TmdbCatalog tmdb,
     FilmSources filmSources,
     StreamRelay relay,
+    IEnumerable<IMiscVideoProvider> miscProviders,
     ILogger<DirectStreamController> logger) : ControllerBase
 {
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
     [HttpGet("anime")]
+    [HttpHead("anime")]
     [AllowAnonymous]
-    public async Task StreamAnimeAsync(
+    public async Task<IActionResult> StreamAnimeAsync(
         [FromQuery] int aniListId,
         [FromQuery] decimal ep = 1,
         [FromQuery] long exp = 0,
@@ -38,16 +42,23 @@ public sealed class DirectStreamController(
         var epStr = ep.ToString(CultureInfo.InvariantCulture);
         if (aniListId <= 0 || !MovieTvController.VerifySignature(Config, "direct-anime", epStr, aniListId.ToString(CultureInfo.InvariantCulture), exp, sig))
         {
-            Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await Response.WriteAsync("Unauthorized: invalid or expired stream signature.", cancellationToken).ConfigureAwait(false);
-            return;
+            return StatusCode(StatusCodes.Status401Unauthorized, "Unauthorized: invalid or expired stream signature.");
         }
 
         if (!Config.Streaming.EnableStreamingChannels || !SourceRegistry.AnyEnabled)
         {
-            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await Response.WriteAsync("Direct Anime sources are disabled.", cancellationToken).ConfigureAwait(false);
-            return;
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Direct Anime sources are disabled.");
+        }
+
+        var preferEng = string.Equals(Config.ConsumetPreferredAudio, "dub", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Config.ConsumetPreferredAudio, "en", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Config.RecommendationDefaultLanguage, "en_dub", StringComparison.OrdinalIgnoreCase);
+        var cacheKey = $"anime_{aniListId}_{epStr}_{(preferEng ? "dub" : "sub")}";
+
+        var cachedResult = await TryServeCachedOrHeadAsync(cacheKey, cancellationToken).ConfigureAwait(false);
+        if (cachedResult is not null)
+        {
+            return cachedResult;
         }
 
         var anime = await aniList.GetAsync(aniListId, cancellationToken).ConfigureAwait(false);
@@ -90,9 +101,7 @@ public sealed class DirectStreamController(
 
         if (resolved is null || resolvedSiteId is null || resolvedEpKey is null)
         {
-            Response.StatusCode = StatusCodes.Status404NotFound;
-            await Response.WriteAsync("No playable stream found across enabled direct anime sources.", cancellationToken).ConfigureAwait(false);
-            return;
+            return NotFound("No playable stream found across enabled direct anime sources.");
         }
 
         var ticket = relay.Create(
@@ -123,12 +132,21 @@ public sealed class DirectStreamController(
             logger.LogDebug(ex, "Direct anime dub resolution skipped for {AniListId} ep {Ep}", aniListId, ep);
         }
 
-        await PipeVideoViaFfmpegAsync(ticket, resolved, $"anime:{aniListId}:ep{ep} via {resolvedSiteId}", cancellationToken, dubTicket, audioLang: "jpn").ConfigureAwait(false);
+        return await ServeCachedOrLiveAsync(
+            cacheKey,
+            ticket,
+            resolved,
+            $"anime:{aniListId}:ep{ep} via {resolvedSiteId}",
+            cancellationToken,
+            dubTicket,
+            preferEng && dubTicket is not null,
+            audioLang: "jpn").ConfigureAwait(false);
     }
 
     [HttpGet("film")]
+    [HttpHead("film")]
     [AllowAnonymous]
-    public async Task StreamFilmAsync(
+    public async Task<IActionResult> StreamFilmAsync(
         [FromQuery] int tmdbId,
         [FromQuery] string kind = "movie",
         [FromQuery] int season = 1,
@@ -141,16 +159,19 @@ public sealed class DirectStreamController(
         var epKey = filmKind == FilmKind.Movie ? "movie" : $"{season}:{ep}";
         if (tmdbId <= 0 || !MovieTvController.VerifySignature(Config, "direct-film", epKey, tmdbId.ToString(CultureInfo.InvariantCulture), exp, sig))
         {
-            Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await Response.WriteAsync("Unauthorized: invalid or expired stream signature.", cancellationToken).ConfigureAwait(false);
-            return;
+            return StatusCode(StatusCodes.Status401Unauthorized, "Unauthorized: invalid or expired stream signature.");
         }
 
         if (!Config.Streaming.EnableStreamingChannels || !FilmChannel.IsAvailable)
         {
-            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await Response.WriteAsync("Direct Movies/TV channel is disabled or TMDB key is missing.", cancellationToken).ConfigureAwait(false);
-            return;
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Direct Movies/TV channel is disabled or TMDB key is missing.");
+        }
+
+        var cacheKey = $"film_{tmdbId}_{epKey}";
+        var cachedResult = await TryServeCachedOrHeadAsync(cacheKey, cancellationToken).ConfigureAwait(false);
+        if (cachedResult is not null)
+        {
+            return cachedResult;
         }
 
         var film = await tmdb.GetAsync(filmKind, tmdbId, cancellationToken).ConfigureAwait(false);
@@ -164,9 +185,7 @@ public sealed class DirectStreamController(
         var resolved = ranked.SelectMany(v => v.Videos).FirstOrDefault();
         if (resolved is null)
         {
-            Response.StatusCode = StatusCodes.Status404NotFound;
-            await Response.WriteAsync("No playable stream found across enabled direct film sources.", cancellationToken).ConfigureAwait(false);
-            return;
+            return NotFound("No playable stream found across enabled direct film sources.");
         }
 
         var ticket = relay.Create(
@@ -175,7 +194,7 @@ public sealed class DirectStreamController(
             async ct => (await filmSources.ResolveAllAsync(film, filmKind == FilmKind.Tv ? season : null, filmKind == FilmKind.Tv ? ep : null, ct).ConfigureAwait(false)).SelectMany(v => v.Videos).ToArray(),
             () => Config.Streaming.EnableStreamingChannels && FilmChannel.IsAvailable,
             filmQuality: true);
-        await PipeVideoViaFfmpegAsync(ticket, resolved, $"film:{tmdbId}:{epKey}", cancellationToken).ConfigureAwait(false);
+        return await ServeCachedOrLiveAsync(cacheKey, ticket, resolved, $"film:{tmdbId}:{epKey}", cancellationToken).ConfigureAwait(false);
     }
 
     internal static string SignPayload(PluginConfiguration config, string provider, string episodeId, string mediaId, long exp)
@@ -185,119 +204,200 @@ public sealed class DirectStreamController(
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
     }
 
-    private async Task PipeVideoViaFfmpegAsync(Playback ticket, ResolvedVideo resolved, string label, CancellationToken cancellationToken, Playback? dubTicket = null, string? audioLang = null)
+    private async Task<IActionResult?> TryServeCachedOrHeadAsync(string cacheKey, CancellationToken cancellationToken)
     {
-        var ffmpegPath = System.IO.File.Exists("/usr/lib/jellyfin-ffmpeg/ffmpeg") ? "/usr/lib/jellyfin-ffmpeg/ffmpeg" : "ffmpeg";
-        var args = new List<string>
-        {
-            "-nostdin", "-hide_banner", "-loglevel", "warning",
-            "-fflags", "+genpts",
-            "-user_agent", ticket.Secret,
-            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-            "-i", ticket.Url
-        };
+        Response.Headers["Access-Control-Allow-Origin"] = "*";
+        Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
 
-        var subStartIndex = 1;
-        if (dubTicket is not null)
+        var cachePath = DirectMkvCacheHelper.GetCachePath(cacheKey);
+        if (System.IO.File.Exists(cachePath))
         {
-            args.AddRange([
-                "-user_agent", dubTicket.Secret,
-                "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-                "-i", dubTicket.Url
-            ]);
-            subStartIndex = 2;
-        }
-
-        var subs = resolved.Subtitles ?? [];
-        var subUrls = ticket.Subtitles.Take(8).ToList();
-        foreach (var subUrl in subUrls)
-        {
-            args.AddRange(["-i", subUrl]);
-        }
-
-        var preferEng = dubTicket is not null && (
-            string.Equals(Config.ConsumetPreferredAudio, "dub", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Config.ConsumetPreferredAudio, "en", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Config.RecommendationDefaultLanguage, "en_dub", StringComparison.OrdinalIgnoreCase));
-
-        if (preferEng && dubTicket is not null)
-        {
-            args.AddRange(["-map", "0:v:0?", "-map", "1:a:0?", "-metadata:s:a:0", "language=eng", "-metadata:s:a:0", "title=English"]);
-            args.AddRange(["-map", "0:a:0?", "-metadata:s:a:1", "language=jpn", "-metadata:s:a:1", "title=Japanese"]);
-        }
-        else
-        {
-            args.AddRange(["-map", "0:v:0?", "-map", "0:a:0?"]);
-            if (!string.IsNullOrEmpty(audioLang))
+            if (await MkvDualAudioHelper.ValidateMkvVideoDurationAsync(cachePath, null, logger, cancellationToken).ConfigureAwait(false))
             {
-                args.AddRange(["-metadata:s:a:0", $"language={audioLang}", "-metadata:s:a:0", audioLang == "jpn" ? "title=Japanese" : $"title={audioLang}"]);
+                MkvDualAudioHelper.Touch(cachePath);
+                return PhysicalFile(cachePath, "video/x-matroska", enableRangeProcessing: true);
             }
-            if (dubTicket is not null)
-            {
-                args.AddRange(["-map", "1:a:0?", "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=English"]);
-            }
-        }
-        for (var i = 0; i < subUrls.Count; i++)
-        {
-            var meta = i < subs.Count ? subs[i] : null;
-            args.AddRange(["-map", $"{i + subStartIndex}:s:0?", $"-metadata:s:s:{i}", $"title={meta?.Label ?? "Subtitles"}", $"-metadata:s:s:{i}", $"language={meta?.Language ?? "eng"}"]);
+
+            try { System.IO.File.Delete(cachePath); } catch (IOException) { /* busy */ }
         }
 
-        args.AddRange(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "srt", "-f", "matroska", "pipe:1"]);
+        if (HttpMethods.IsHead(Request.Method))
+        {
+            Response.ContentType = "video/x-matroska";
+            Response.Headers["Accept-Ranges"] = "none";
+            return Ok();
+        }
+
+        var inProgress = DirectMkvCacheHelper.GetInProgressTask(cacheKey);
+        var isNonZeroRange = IsNonZeroRangeRequest();
+        if (inProgress is not null)
+        {
+            var waitSeconds = isNonZeroRange ? 45 : 8;
+            try
+            {
+                var done = await Task.WhenAny(inProgress, Task.Delay(TimeSpan.FromSeconds(waitSeconds), cancellationToken)).ConfigureAwait(false);
+                if (done == inProgress)
+                {
+                    var readyPath = await inProgress.ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
+                    {
+                        return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return StatusCode(499);
+            }
+
+            if (isNonZeroRange)
+            {
+                Response.Headers["Accept-Ranges"] = "none";
+                return StatusCode(StatusCodes.Status416RangeNotSatisfiable);
+            }
+        }
+
+        return null;
+    }
+
+    private bool IsNonZeroRangeRequest()
+    {
+        if (!Request.Headers.TryGetValue("Range", out var rangeValues))
+        {
+            return false;
+        }
+
+        var rangeStr = rangeValues.ToString();
+        return rangeStr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
+               !rangeStr.StartsWith("bytes=0-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<IActionResult> ServeCachedOrLiveAsync(
+        string cacheKey,
+        Playback ticket,
+        ResolvedVideo resolved,
+        string label,
+        CancellationToken cancellationToken,
+        Playback? dubTicket = null,
+        bool preferEng = false,
+        string? audioLang = null)
+    {
+        var cachePath = DirectMkvCacheHelper.GetCachePath(cacheKey);
+        var partPath = $"{cachePath}.part";
+
+        var syncDecision = dubTicket is not null
+            ? await DirectMkvCacheHelper.ResolveDualAudioSyncAsync(ticket, dubTicket, preferEng, label, logger, cancellationToken).ConfigureAwait(false)
+            : new DirectMkvCacheHelper.DualAudioSyncDecision(UseDubVideo: false, IncludeAltAudio: false, SubDurationSec: null, DubDurationSec: null);
+
+        List<string> BuildDiskArgs() =>
+            DirectMkvCacheHelper.BuildFfmpegArgs(
+                ticket,
+                resolved,
+                dubTicket,
+                preferEng,
+                audioLang,
+                partPath,
+                isPipe: false,
+                useDubVideo: syncDecision.UseDubVideo,
+                includeAltAudio: syncDecision.IncludeAltAudio);
+
+        if (IsNonZeroRangeRequest())
+        {
+            var rangeRemuxTask = DirectMkvCacheHelper.StartOrJoinBackgroundRemux(cacheKey, BuildDiskArgs, logger);
+            try
+            {
+                var completed = await Task.WhenAny(rangeRemuxTask, Task.Delay(TimeSpan.FromSeconds(45), cancellationToken)).ConfigureAwait(false);
+                if (completed == rangeRemuxTask)
+                {
+                    var readyPath = await rangeRemuxTask.ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(readyPath) && System.IO.File.Exists(readyPath))
+                    {
+                        return PhysicalFile(readyPath, "video/x-matroska", enableRangeProcessing: true);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return StatusCode(499);
+            }
+
+            Response.Headers["Accept-Ranges"] = "none";
+            return StatusCode(StatusCodes.Status416RangeNotSatisfiable);
+        }
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "video/x-matroska";
+        Response.Headers["Accept-Ranges"] = "none";
 
-        using var proc = new Process
+        await DirectMkvCacheHelper.StreamLiveAsync(
+            includeDub => DirectMkvCacheHelper.BuildFfmpegArgs(
+                ticket,
+                resolved,
+                includeDub ? dubTicket : null,
+                preferEng && includeDub,
+                audioLang,
+                "pipe:1",
+                isPipe: true,
+                useDubVideo: includeDub && syncDecision.UseDubVideo,
+                includeAltAudio: includeDub && syncDecision.IncludeAltAudio),
+            dubTicket is not null,
+            Response.Body,
+            label,
+            logger,
+            cancellationToken,
+            onLiveStarted: () => _ = DirectMkvCacheHelper.StartOrJoinBackgroundRemux(cacheKey, BuildDiskArgs, logger)).ConfigureAwait(false);
+
+        return new EmptyResult();
+    }
+
+    [HttpGet("misc")]
+    [AllowAnonymous]
+    public async Task<IActionResult> StreamMiscAsync(
+        [FromQuery] string provider = "",
+        [FromQuery] string id = "",
+        [FromQuery] long exp = 0,
+        [FromQuery] string sig = "",
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(id) ||
+            !MovieTvController.VerifySignature(Config, "misc", provider, id, exp, sig))
         {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = ffmpegPath,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
-        };
-        foreach (var a in args)
-        {
-            proc.StartInfo.ArgumentList.Add(a);
+            return StatusCode(StatusCodes.Status401Unauthorized, "Unauthorized: invalid or expired stream signature.");
         }
 
-        proc.Start();
-        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
-        try
+        if (!Config.EnableMiscModule)
         {
-            await proc.StandardOutput.BaseStream.CopyToAsync(Response.Body, cancellationToken).ConfigureAwait(false);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Misc module is disabled.");
         }
-        catch (OperationCanceledException)
-        {
-        }
-        finally
-        {
-            if (!proc.HasExited)
-            {
-                try
-                {
-                    proc.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
 
-            try
-            {
-                await proc.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
-                if (proc.ExitCode != 0 && !string.IsNullOrWhiteSpace(stderr) && !cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogWarning("DirectStream ffmpeg exited {Code} for {Label}: {Stderr}", proc.ExitCode, label, stderr);
-                }
-            }
-            catch (Exception)
-            {
-            }
+        var match = miscProviders.FirstOrDefault(p =>
+            string.Equals(p.ProviderId, provider.Trim(), StringComparison.OrdinalIgnoreCase) && p.IsEnabled(Config));
+        if (match is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Requested Misc provider is disabled.");
         }
+
+        var resolved = await match.ResolveStreamAsync(id.Trim(), Config.MiscAdFreeFiltering, cancellationToken).ConfigureAwait(false);
+        if (resolved is null || string.IsNullOrWhiteSpace(resolved.Url))
+        {
+            return NotFound("No clean playable stream found.");
+        }
+
+        var video = new ResolvedVideo(
+            Url: new Uri(resolved.Url),
+            Quality: "best",
+            Headers: resolved.Headers ?? new Dictionary<string, string>(),
+            HardcodedEnglishSubtitles: false,
+            Hls: resolved.IsHls);
+
+        var playback = relay.Create(
+            Guid.Empty,
+            video,
+            _ => Task.FromResult<IReadOnlyList<ResolvedVideo>>(new[] { video }),
+            () => Config.EnableMiscModule && match.IsEnabled(Config));
+
+        return Redirect(playback.Url);
     }
 }

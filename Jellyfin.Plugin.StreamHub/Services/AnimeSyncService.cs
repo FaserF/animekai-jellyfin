@@ -160,7 +160,7 @@ public class AnimeSyncService : IAnimeSyncService
             Plugin.Instance.SaveConfiguration();
         }
 
-        await AnimeInlineSpecialsLinker.SyncAllInlineSpecialsAndMoviesAsync(storageRoot, tvRoots, _logger, cancellationToken).ConfigureAwait(false);
+        await AnimeInlineSpecialsLinker.SyncAllInlineSpecialsAndMoviesAsync(storageRoot, tvRoots, _logger, cancellationToken, _libraryManager).ConfigureAwait(false);
         await AnimeKaiNfoReader.SyncNfoMetadataToLibraryAsync(_libraryManager, storageRoot, _logger, cancellationToken).ConfigureAwait(false);
 
         if (_mediaSourceManager != null)

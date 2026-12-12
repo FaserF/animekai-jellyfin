@@ -799,6 +799,116 @@
                         </div>
                     </div>
 
+                    <details style="margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 12px;">
+                        <summary style="cursor: pointer; font-weight: 600; opacity: 0.78;">Optional Modules (Isolated Misc Library)</summary>
+                        <div style="margin-top: 12px;">
+                            <div class="checkboxContainer checkboxContainer-withDescription">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkEnableMiscModule" />
+                                    <span>Enable Isolated Misc Module (Disabled by Default)</span>
+                                </label>
+                                <div class="fieldDescription">Syncs optional direct-API video feeds into a dedicated, user-isolated library excluded from Newsletter and AI Search.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscLibraryName">Dedicated Library Name</label>
+                                <input is="emby-input" type="text" id="txtMiscLibraryName" placeholder="Z-Misc" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscStoragePath">Dedicated Storage Path</label>
+                                <input is="emby-input" type="text" id="txtMiscStoragePath" placeholder="/data/z-misc" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscItemTag">Forced Item Tag (Blocked for Non-Allowed Users)</label>
+                                <input is="emby-input" type="text" id="txtMiscItemTag" placeholder="hidden-user" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscAllowedUsernames">Allowed Usernames (Comma-Separated Whitelist)</label>
+                                <input is="emby-input" type="text" id="txtMiscAllowedUsernames" placeholder="Fabian" />
+                            </div>
+                            <div class="checkboxContainer checkboxContainer-withDescription">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkMiscTestModeMaxOneItem" />
+                                    <span>Test Mode (Cap Total Synced Items to 1)</span>
+                                </label>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscMaxItemsPerSubscription">Max Items Per Subscription (When Test Mode Off)</label>
+                                <input is="emby-input" type="number" id="txtMiscMaxItemsPerSubscription" min="1" max="50" />
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkEnableEporner" />
+                                    <span>Enable Eporner (Direct JSON API)</span>
+                                </label>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkEnableRedTube" />
+                                    <span>Enable RedTube (Direct JSON API)</span>
+                                </label>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkEnablePornhub" />
+                                    <span>Enable Pornhub (Direct JSON API)</span>
+                                </label>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkEnableHentai" />
+                                    <span>Enable Hentai Provider (Direct JSON API, Optional)</span>
+                                </label>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkMiscAdFreeFiltering" />
+                                    <span>Ad-Free Stream Filtering</span>
+                                </label>
+                            </div>
+                            <div class="checkboxContainer checkboxContainer-withDescription">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkMiscDisguiseMetadata" />
+                                    <span>Disguise Titles &amp; Covers (Neutral Archive Placeholders)</span>
+                                </label>
+                                <div class="fieldDescription">Replaces explicit titles, plots, and thumbnails with neutral, uniquely identifiable labels and generated slate posters.</div>
+                            </div>
+                            <div class="checkboxContainer">
+                                <label class="emby-checkbox-label">
+                                    <input is="emby-checkbox" type="checkbox" id="chkMiscSyncTopRecommendations" />
+                                    <span>Sync Top / Trending Recommendations</span>
+                                </label>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="txtMiscTopRecommendationsLimit">Top Recommendations Limit</label>
+                                <input is="emby-input" type="number" id="txtMiscTopRecommendationsLimit" min="1" max="50" />
+                            </div>
+                            <div style="margin-top: 12px;">
+                                <div style="font-weight: 600; margin-bottom: 6px;">Manual Subscriptions</div>
+                                <div id="miscSubsList" style="margin-bottom: 8px;"></div>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <select is="emby-select" id="selMiscSubProvider" style="width:auto;">
+                                        <option value="Eporner">Eporner</option>
+                                        <option value="RedTube">RedTube</option>
+                                        <option value="Pornhub">Pornhub</option>
+                                        <option value="Hentai">Hentai</option>
+                                        <option value="All">All</option>
+                                    </select>
+                                    <select is="emby-select" id="selMiscSubType" style="width:auto;">
+                                        <option value="Keyword">Keyword</option>
+                                        <option value="Creator">Creator</option>
+                                        <option value="VideoUrl">Video URL / ID</option>
+                                    </select>
+                                    <input is="emby-input" type="text" id="txtMiscSubQuery" placeholder="Keyword, creator, or URL" style="min-width:220px;" />
+                                    <button id="btnAddMiscSub" is="emby-button" type="button" class="raised"><span>Add</span></button>
+                                </div>
+                            </div>
+                            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                                <button id="btnMiscEnforceIsolation" is="emby-button" type="button" class="raised"><span>Enforce User Isolation</span></button>
+                                <button id="btnMiscSyncNow" is="emby-button" type="button" class="raised button-submit"><span>Sync Misc Now</span></button>
+                            </div>
+                        </div>
+                    </details>
+
                     <div class="verticalSection" style="margin-top: 24px;">
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save All Settings</span>
@@ -1286,6 +1396,24 @@
                     page.querySelector("#mediathekSubsSummary").innerText = "Active subscriptions: " + subs.length + (subs.length > 0 ? " (" + subs.map(function (s) { return s.Name; }).join(", ") + ")" : "");
                     toggleSection("chkEnableMediathek", "sectionMediathekSettings");
 
+                    page.querySelector("#chkEnableMiscModule").checked = config.EnableMiscModule === true;
+                    page.querySelector("#txtMiscLibraryName").value = config.MiscLibraryName || "Z-Misc";
+                    page.querySelector("#txtMiscStoragePath").value = config.MiscStoragePath || "/data/z-misc";
+                    page.querySelector("#txtMiscItemTag").value = config.MiscItemTag || "hidden-user";
+                    page.querySelector("#txtMiscAllowedUsernames").value = config.MiscAllowedUsernames !== undefined ? config.MiscAllowedUsernames : "Fabian";
+                    page.querySelector("#chkMiscTestModeMaxOneItem").checked = config.MiscTestModeMaxOneItem !== false;
+                    page.querySelector("#txtMiscMaxItemsPerSubscription").value = config.MiscMaxItemsPerSubscription || 10;
+                    page.querySelector("#chkEnableEporner").checked = config.EnableEporner === true;
+                    page.querySelector("#chkEnableRedTube").checked = config.EnableRedTube === true;
+                    page.querySelector("#chkEnablePornhub").checked = config.EnablePornhub === true;
+                    page.querySelector("#chkEnableHentai").checked = config.EnableHentai === true;
+                    page.querySelector("#chkMiscAdFreeFiltering").checked = config.MiscAdFreeFiltering !== false;
+                    page.querySelector("#chkMiscDisguiseMetadata").checked = config.MiscDisguiseMetadata === true;
+                    page.querySelector("#chkMiscSyncTopRecommendations").checked = config.MiscSyncTopRecommendations === true;
+                    page.querySelector("#txtMiscTopRecommendationsLimit").value = config.MiscTopRecommendationsLimit || 10;
+                    window._miscSubs = Array.isArray(config.MiscSubscriptions) ? config.MiscSubscriptions.slice() : [];
+                    renderMiscSubs(page);
+
                     Dashboard.hideLoadingMsg();
                 });
 
@@ -1626,11 +1754,91 @@
                         config.AiSearch.Model = page.querySelector("#txtAiChatModel").value.trim() || "auto/fast";
                         config.AiSearch.ChatApiKey = page.querySelector("#txtAiChatApiKey").value.trim();
 
+                        config.EnableMiscModule = page.querySelector("#chkEnableMiscModule").checked;
+                        config.MiscLibraryName = page.querySelector("#txtMiscLibraryName").value.trim() || "Z-Misc";
+                        config.MiscStoragePath = page.querySelector("#txtMiscStoragePath").value.trim() || "/data/z-misc";
+                        config.MiscItemTag = page.querySelector("#txtMiscItemTag").value.trim() || "hidden-user";
+                        config.MiscAllowedUsernames = page.querySelector("#txtMiscAllowedUsernames").value.trim();
+                        config.MiscTestModeMaxOneItem = page.querySelector("#chkMiscTestModeMaxOneItem").checked;
+                        config.MiscMaxItemsPerSubscription = parseInt(page.querySelector("#txtMiscMaxItemsPerSubscription").value, 10) || 10;
+                        config.EnableEporner = page.querySelector("#chkEnableEporner").checked;
+                        config.EnableRedTube = page.querySelector("#chkEnableRedTube").checked;
+                        config.EnablePornhub = page.querySelector("#chkEnablePornhub").checked;
+                        config.EnableHentai = page.querySelector("#chkEnableHentai").checked;
+                        config.MiscAdFreeFiltering = page.querySelector("#chkMiscAdFreeFiltering").checked;
+                        config.MiscDisguiseMetadata = page.querySelector("#chkMiscDisguiseMetadata").checked;
+                        config.MiscSyncTopRecommendations = page.querySelector("#chkMiscSyncTopRecommendations").checked;
+                        config.MiscTopRecommendationsLimit = parseInt(page.querySelector("#txtMiscTopRecommendationsLimit").value, 10) || 10;
+                        config.MiscSubscriptions = window._miscSubs || [];
+
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
                         });
                     });
                     return false;
+                });
+
+                function renderMiscSubs(page) {
+                    var listEl = page.querySelector("#miscSubsList");
+                    if (!listEl) return;
+                    var subs = window._miscSubs || [];
+                    if (subs.length === 0) {
+                        listEl.innerHTML = "<div class='fieldDescription'>No manual subscriptions configured.</div>";
+                        return;
+                    }
+                    listEl.innerHTML = subs.map(function (s, idx) {
+                        return "<div style='display:flex;align-items:center;justify-content:space-between;padding:4px 8px;margin-bottom:4px;background:rgba(255,255,255,0.05);border-radius:4px;'>" +
+                            "<span><b>" + (s.Provider || "Eporner") + "</b> [" + (s.Type || "Keyword") + "]: " + (s.Query || "") + "</span>" +
+                            "<button type='button' class='raised btnRemoveMiscSub' data-idx='" + idx + "' style='padding:2px 8px;cursor:pointer;'>Remove</button>" +
+                            "</div>";
+                    }).join("");
+                    listEl.querySelectorAll(".btnRemoveMiscSub").forEach(function (btn) {
+                        btn.addEventListener("click", function () {
+                            var i = parseInt(this.getAttribute("data-idx"), 10);
+                            window._miscSubs.splice(i, 1);
+                            renderMiscSubs(page);
+                        });
+                    });
+                }
+
+                page.querySelector("#btnAddMiscSub").addEventListener("click", function () {
+                    var q = page.querySelector("#txtMiscSubQuery").value.trim();
+                    if (!q) { Dashboard.alert({ message: "Please enter a keyword, creator, or URL." }); return; }
+                    window._miscSubs = window._miscSubs || [];
+                    window._miscSubs.push({
+                        Id: (Date.now().toString(36) + Math.random().toString(36).slice(2)),
+                        Provider: page.querySelector("#selMiscSubProvider").value || "Eporner",
+                        Type: page.querySelector("#selMiscSubType").value || "Keyword",
+                        Query: q,
+                        Label: q,
+                        Enabled: true
+                    });
+                    page.querySelector("#txtMiscSubQuery").value = "";
+                    renderMiscSubs(page);
+                });
+
+                page.querySelector("#btnMiscEnforceIsolation").addEventListener("click", function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({ type: "POST", url: ApiClient.getUrl("StreamHub/Misc/EnforceIsolation") }).then(function (res) {
+                        Dashboard.hideLoadingMsg();
+                        var data = typeof res === "string" ? JSON.parse(res) : res;
+                        Dashboard.alert({ message: data.enforced ? "User isolation enforced." : "Misc module is disabled." });
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert({ message: "Failed to enforce user isolation." });
+                    });
+                });
+
+                page.querySelector("#btnMiscSyncNow").addEventListener("click", function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({ type: "POST", url: ApiClient.getUrl("StreamHub/Misc/Sync") }).then(function (res) {
+                        Dashboard.hideLoadingMsg();
+                        var data = typeof res === "string" ? JSON.parse(res) : res;
+                        Dashboard.alert({ message: "Misc sync completed: " + (data.synced || 0) + " item(s) synced." });
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert({ message: "Misc sync failed." });
+                    });
                 });
 
                 page.querySelector("#btnVpnTestWake").addEventListener("click", function () {

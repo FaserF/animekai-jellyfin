@@ -123,9 +123,13 @@ public class UserTasteProfileService
             };
 
             var items = _libraryManager.GetItemList(query);
+            var miscTag = Plugin.Instance?.Configuration?.MiscItemTag ?? "hidden-user";
+            var miscPath = Plugin.Instance?.Configuration?.MiscStoragePath ?? "/data/z-misc";
             foreach (var item in items)
             {
-                if (string.IsNullOrWhiteSpace(item.Name))
+                if (string.IsNullOrWhiteSpace(item.Name) ||
+                    (!string.IsNullOrWhiteSpace(item.Path) && item.Path.Contains(miscPath, StringComparison.OrdinalIgnoreCase)) ||
+                    (item.Tags ?? Array.Empty<string>()).Any(t => string.Equals(t, miscTag, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }

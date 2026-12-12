@@ -51,12 +51,15 @@ public sealed class LibraryScope
     /// <returns>The ids to leave out.</returns>
     public IReadOnlySet<Guid> ExcludedItemIds(PluginConfiguration config)
     {
-        var autoExcludedYouTubeIds = _libraryManager.GetVirtualFolders()
+        var miscLibraryName = Plugin.Instance?.Configuration?.MiscLibraryName;
+        var autoExcludedIds = _libraryManager.GetVirtualFolders()
             .Where(vf => !string.IsNullOrWhiteSpace(vf.Name) &&
-                         vf.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase) &&
+                         (vf.Name.Contains("YouTube", StringComparison.OrdinalIgnoreCase) ||
+                          (!string.IsNullOrWhiteSpace(miscLibraryName) &&
+                           string.Equals(vf.Name, miscLibraryName.Trim(), StringComparison.OrdinalIgnoreCase))) &&
                          Guid.TryParse(vf.ItemId, out _))
             .Select(vf => Guid.Parse(vf.ItemId));
-        var libraries = ExcludedLibraries(config).Concat(autoExcludedYouTubeIds).Distinct().ToArray();
+        var libraries = ExcludedLibraries(config).Concat(autoExcludedIds).Distinct().ToArray();
         if (libraries.Length == 0)
         {
             return new HashSet<Guid>();

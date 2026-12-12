@@ -108,3 +108,11 @@ All direct streaming channels and external providers are disabled by default and
 | **Punkflix** | Movies & TV | TMDB ID | Separate English tracks |
 | **Monochrome** | Lossless Music | Monochrome ID / ISRC | CD & 24-bit FLAC, never transcoded |
 | **Deezer** | Music Catalog | Deezer ID / ISRC | Fallback catalog, charts & search |
+
+---
+
+## 9. Optional Isolated Misc Module (`Z-Misc`, Disabled by Default)
+
+- **Direct JSON APIs (Zero Consumet):** Supports **Eporner** (`eporner.com/api/v2`), **RedTube** (`api.redtube.com`), **Pornhub** (`pornhub.com/webmasters`), and optional **Hentai** (Eporner `hentai`-scoped JSON v2 API) with ad-free stream filtering.
+- **Strict Isolation:** Auto-creates a dedicated library (default `Z-Misc`), tags every item (default `hidden-user`), restricts library & tag visibility strictly to `MiscAllowedUsernames`, and excludes items from Newsletter, AI Search, and Taste Profiles.
+- **Subscriptions & Test Mode:** Supports manual Keyword, Creator, and Video URL/ID subscriptions plus optional Top/Trending sync, capped to 1 item by default (`MiscTestModeMaxOneItem`).

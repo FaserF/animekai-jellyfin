@@ -489,11 +489,20 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                     }
                     ConsumetTrendingHelper.UpdateTrendingMarker(targetShowDir, showSlug, subscribedSet.Contains(showSlug), existedBefore);
                     var nfoPath = Path.Combine(targetShowDir, isMovie ? "movie.nfo" : "tvshow.nfo");
-                    if ((needsEnrich && seasonNumber == 1 && episodeOffset == 0) || !File.Exists(nfoPath))
+                    var existingMainNfoExists = File.Exists(nfoPath);
+                    var canOverwriteMainNfo = !existingMainNfoExists ||
+                        (needsEnrich && seasonNumber == 1 && episodeOffset == 0 && enriched != null &&
+                         (!string.IsNullOrWhiteSpace(enriched.Plot) ||
+                          !string.IsNullOrWhiteSpace(enriched.TvdbId) ||
+                          !string.IsNullOrWhiteSpace(enriched.ImdbId) ||
+                          !string.IsNullOrWhiteSpace(enriched.TmdbId)));
+                    if (canOverwriteMainNfo)
                     {
+                        var nfoShowTitle = System.Text.RegularExpressions.Regex.Replace(displayShowTitle, @"\s*\((?:19|20)\d{2}\)\s*$", string.Empty).Trim();
+                        var nfoOriginalTitle = System.Text.RegularExpressions.Regex.Replace(enriched?.OriginalTitle ?? showTitle, @"\s*\((?:19|20)\d{2}\)\s*$", string.Empty).Trim();
                         var content = isMovie
-                            ? AnimeStorageLinker.BuildMovieNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year, enriched?.RuntimeMinutes)
-                            : AnimeStorageLinker.BuildTvShowNfo(displayShowTitle, showPlot, enriched?.OriginalTitle ?? showTitle, showGenres, enriched?.Studio, showPoster, enriched?.TvdbId, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year);
+                            ? AnimeStorageLinker.BuildMovieNfo(nfoShowTitle, showPlot, nfoOriginalTitle, showGenres, enriched?.Studio, showPoster, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year, enriched?.RuntimeMinutes)
+                            : AnimeStorageLinker.BuildTvShowNfo(nfoShowTitle, showPlot, nfoOriginalTitle, showGenres, enriched?.Studio, showPoster, enriched?.TvdbId, enriched?.ImdbId, enriched?.Rating, enriched?.TmdbId, enriched?.Year);
                         await AnimeStorageLinker.WriteIfChangedAsync(nfoPath, content, cancellationToken).ConfigureAwait(false);
                     }
 
@@ -595,9 +604,13 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                              epTxt.Contains("<plot></plot>", StringComparison.OrdinalIgnoreCase) ||
                              !epTxt.Contains("<title>", StringComparison.OrdinalIgnoreCase));
                         var hasBetterEpMeta = epMeta != null && (!string.IsNullOrWhiteSpace(epMeta.Title) || !string.IsNullOrWhiteSpace(epMeta.Overview));
-                        var needNfoWrite = !File.Exists(targetNfoForCheck) ||
+                        var epTitleIsGeneric = AnimeNfoBuilder.IsGenericOrBrokenEpisodeTitle(epTitle, displayShowTitle);
+                        var epPlot = !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot);
+                        var hasMeaningfulEpMeta = hasBetterEpMeta || !epTitleIsGeneric || !string.IsNullOrWhiteSpace(epPlot);
+                        var needNfoWrite = hasMeaningfulEpMeta && (
+                            !File.Exists(targetNfoForCheck) ||
                             (existingEpNfoIncomplete && (hasBetterEpMeta || enriched != null)) ||
-                            (splitMulti && (!File.Exists(dubNfo) || !File.Exists(subNfo)));
+                            (splitMulti && (!File.Exists(dubNfo) || !File.Exists(subNfo))));
                         if (needNfoWrite)
                         {
                             var epNfo = (enriched == null && File.Exists(nfoFile))
@@ -607,7 +620,7 @@ public class ConsumetStreamProvider : IAnimeStreamProvider
                                     displayShowTitle,
                                     seasonNumber,
                                     effectiveEpNum,
-                                    !string.IsNullOrWhiteSpace(epMeta?.Overview) ? epMeta.Overview : (ep.Description ?? showPlot),
+                                    epPlot,
                                     !string.IsNullOrWhiteSpace(epMeta?.ImageUrl) ? epMeta.ImageUrl : (ep.Image ?? showPoster),
                                     rating: epMeta?.Rating ?? enriched?.Rating,
                                     aired: epMeta?.AirDate);

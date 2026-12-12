@@ -158,6 +158,23 @@ All settings are managed via **Jellyfin Dashboard → Plugins → StreamHub** an
 
 ---
 
+## Optional Isolated Misc Module (`Z-Misc`)
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `EnableMiscModule` | `bool` | `false` | Master toggle for the isolated Misc module. |
+| `MiscLibraryName` | `string` | `"Z-Misc"` | Dedicated Jellyfin library name. |
+| `MiscStoragePath` | `string` | `"/data/z-misc"` | Output path for `.strm` and `.nfo` files. |
+| `MiscItemTag` | `string` | `"hidden-user"` | Tag applied to every item and added to non-allowed users' `BlockedTags`. |
+| `MiscAllowedUsernames` | `string` | `"Fabian"` | Comma-separated Jellyfin usernames allowed to access the library. |
+| `MiscTestModeMaxOneItem` | `bool` | `true` | Caps total synced items to 1 for initial testing. |
+| `EnableEporner` / `EnableRedTube` / `EnablePornhub` / `EnableHentai` | `bool` | `false` | Individual direct JSON API provider toggles. |
+| `MiscAdFreeFiltering` | `bool` | `true` | Filters ad-network URLs and strips HLS ad segments. |
+| `MiscDisguiseMetadata` | `bool` | `false` | Replaces explicit titles, plots, and covers with neutral, uniquely identifiable placeholders. |
+| `MiscSyncTopRecommendations` | `bool` | `false` | Optionally syncs top/trending items from enabled providers. |
+
+---
+
 ## Direct Streaming, Music & OpenSubsonic (`Streaming.*`)
 
 - `Streaming.EnableStreamingChannels` (`bool`, default `false`): Master toggle for Anime, Movies & TV, Music, and Hub channels.

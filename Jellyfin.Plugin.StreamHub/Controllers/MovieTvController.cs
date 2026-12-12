@@ -138,6 +138,18 @@ public class MovieTvController : ControllerBase
         }
     }
 
+    internal static string CreateSignature(PluginConfiguration config, string provider, string episodeId, string mediaId, long exp)
+    {
+        if (string.IsNullOrWhiteSpace(config.StreamSigningSecret))
+        {
+            return string.Empty;
+        }
+
+        var payload = $"{provider}:{episodeId}:{mediaId}:{exp}";
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(config.StreamSigningSecret));
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+    }
+
     internal static bool VerifySignature(PluginConfiguration config, string provider, string episodeId, string mediaId, long exp, string sig)
     {
         if (string.IsNullOrWhiteSpace(config.StreamSigningSecret))
