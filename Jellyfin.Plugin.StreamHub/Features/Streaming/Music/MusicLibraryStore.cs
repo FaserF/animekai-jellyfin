@@ -86,8 +86,12 @@ public sealed class MusicLibraryStore
             library.StarredTracks = library.StarredTracks.DistinctBy(s => s.Track.Id).Take(StarLimit).ToList();
             library.StarredAlbums = library.StarredAlbums.DistinctBy(s => s.Release.Id).Take(StarLimit).ToList();
             library.StarredArtists = library.StarredArtists.DistinctBy(s => s.Artist.Id).Take(StarLimit).ToList();
-            library.Saves = library.Saves.DistinctBy(s => s.ReleaseId).Take(SaveLimit).Select(s => s with { Title = Bounded(s.Title), Artist = Bounded(s.Artist),
-                Note = s.Note is null ? null : Bounded(s.Note) }).ToList();
+            library.Saves = library.Saves.DistinctBy(s => s.ReleaseId).Take(SaveLimit).Select(s => s with
+            {
+                Title = Bounded(s.Title),
+                Artist = Bounded(s.Artist),
+                Note = s.Note is null ? null : Bounded(s.Note)
+            }).ToList();
             library.Ratings = library.Ratings.Where(r => r.Value is >= 1 and <= 5 && IsRatingKey(r.Key)).Take(StarLimit).ToDictionary();
             if (library.Queue is { } queue)
                 library.Queue = queue with { Entries = queue.Entries.Take(QueueLimit).ToArray(), ChangedBy = Bounded(queue.ChangedBy), Position = Math.Max(0, queue.Position) };
@@ -169,8 +173,15 @@ public sealed class MusicLibraryStore
 
     private static MusicLibrary Copy(MusicLibrary library) => new()
     {
-        Plays = [.. library.Plays], StarredTracks = [.. library.StarredTracks], StarredAlbums = [.. library.StarredAlbums],
-        StarredArtists = [.. library.StarredArtists], Playlists = [.. library.Playlists], Saves = [.. library.Saves],
-        Ratings = new(library.Ratings), Queue = library.Queue, Bookmarks = [.. library.Bookmarks], Changed = library.Changed
+        Plays = [.. library.Plays],
+        StarredTracks = [.. library.StarredTracks],
+        StarredAlbums = [.. library.StarredAlbums],
+        StarredArtists = [.. library.StarredArtists],
+        Playlists = [.. library.Playlists],
+        Saves = [.. library.Saves],
+        Ratings = new(library.Ratings),
+        Queue = library.Queue,
+        Bookmarks = [.. library.Bookmarks],
+        Changed = library.Changed
     };
 }

@@ -35,7 +35,8 @@ public sealed partial class SubsonicController(SubsonicAuth auth, MusicCatalog c
         if (size is > 0 && MusicGain.AudioStart(bytes) is int audio && audio < bytes.Length)
             FlacHeads.Set(upstream.AbsoluteUri, new FlacHead(bytes[..audio], size.Value), new MemoryCacheEntryOptions
             {
-                Size = audio, SlidingExpiration = TimeSpan.FromHours(6)
+                Size = audio,
+                SlidingExpiration = TimeSpan.FromHours(6)
             });
     }
     private static readonly SemaphoreSlim Transcodes = new(8, 8);

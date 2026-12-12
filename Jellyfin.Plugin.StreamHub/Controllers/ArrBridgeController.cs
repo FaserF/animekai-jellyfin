@@ -157,31 +157,31 @@ public class ArrBridgeController : ControllerBase
             case "history":
                 return Ok(_downloadService.GetHistory());
             case "addurl":
-            {
-                var url = name ?? (Request.HasFormContentType ? Request.Form["name"].ToString() : null);
-                if (string.IsNullOrWhiteSpace(url))
                 {
-                    return BadRequest(new { status = false, error = "Missing URL" });
-                }
+                    var url = name ?? (Request.HasFormContentType ? Request.Form["name"].ToString() : null);
+                    if (string.IsNullOrWhiteSpace(url))
+                    {
+                        return BadRequest(new { status = false, error = "Missing URL" });
+                    }
 
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                var nzbXml = await http.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
-                var nzoId = _downloadService.EnqueueNzb(nzbXml, cat, cfg);
-                return Ok(new { status = true, nzo_ids = new[] { nzoId } });
-            }
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    var nzbXml = await http.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
+                    var nzoId = _downloadService.EnqueueNzb(nzbXml, cat, cfg);
+                    return Ok(new { status = true, nzo_ids = new[] { nzoId } });
+                }
             case "addfile":
-            {
-                if (!Request.HasFormContentType || Request.Form.Files.Count == 0)
                 {
-                    return BadRequest(new { status = false, error = "Missing NZB file" });
-                }
+                    if (!Request.HasFormContentType || Request.Form.Files.Count == 0)
+                    {
+                        return BadRequest(new { status = false, error = "Missing NZB file" });
+                    }
 
-                using var reader = new StreamReader(Request.Form.Files[0].OpenReadStream(), Encoding.UTF8);
-                var nzbXml = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-                var formCat = cat ?? Request.Form["cat"].ToString();
-                var nzoId = _downloadService.EnqueueNzb(nzbXml, formCat, cfg);
-                return Ok(new { status = true, nzo_ids = new[] { nzoId } });
-            }
+                    using var reader = new StreamReader(Request.Form.Files[0].OpenReadStream(), Encoding.UTF8);
+                    var nzbXml = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+                    var formCat = cat ?? Request.Form["cat"].ToString();
+                    var nzoId = _downloadService.EnqueueNzb(nzbXml, formCat, cfg);
+                    return Ok(new { status = true, nzo_ids = new[] { nzoId } });
+                }
             default:
                 return Ok(new { status = true });
         }

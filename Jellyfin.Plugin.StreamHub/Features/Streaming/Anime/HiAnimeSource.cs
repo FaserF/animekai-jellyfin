@@ -117,12 +117,41 @@ public static class Languages
 {
     private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["english"] = "en", ["spanish"] = "es", ["espanol"] = "es", ["español"] = "es", ["portuguese"] = "pt", ["french"] = "fr",
-        ["german"] = "de", ["italian"] = "it", ["arabic"] = "ar", ["russian"] = "ru", ["japanese"] = "ja", ["korean"] = "ko",
-        ["chinese"] = "zh", ["indonesian"] = "id", ["malay"] = "ms", ["thai"] = "th", ["vietnamese"] = "vi", ["turkish"] = "tr",
-        ["polish"] = "pl", ["dutch"] = "nl", ["romanian"] = "ro", ["greek"] = "el", ["hindi"] = "hi", ["hebrew"] = "he",
-        ["swedish"] = "sv", ["danish"] = "da", ["finnish"] = "fi", ["norwegian"] = "no", ["czech"] = "cs", ["hungarian"] = "hu",
-        ["ukrainian"] = "uk", ["persian"] = "fa", ["croatian"] = "hr", ["serbian"] = "sr", ["bulgarian"] = "bg"
+        ["english"] = "en",
+        ["spanish"] = "es",
+        ["espanol"] = "es",
+        ["español"] = "es",
+        ["portuguese"] = "pt",
+        ["french"] = "fr",
+        ["german"] = "de",
+        ["italian"] = "it",
+        ["arabic"] = "ar",
+        ["russian"] = "ru",
+        ["japanese"] = "ja",
+        ["korean"] = "ko",
+        ["chinese"] = "zh",
+        ["indonesian"] = "id",
+        ["malay"] = "ms",
+        ["thai"] = "th",
+        ["vietnamese"] = "vi",
+        ["turkish"] = "tr",
+        ["polish"] = "pl",
+        ["dutch"] = "nl",
+        ["romanian"] = "ro",
+        ["greek"] = "el",
+        ["hindi"] = "hi",
+        ["hebrew"] = "he",
+        ["swedish"] = "sv",
+        ["danish"] = "da",
+        ["finnish"] = "fi",
+        ["norwegian"] = "no",
+        ["czech"] = "cs",
+        ["hungarian"] = "hu",
+        ["ukrainian"] = "uk",
+        ["persian"] = "fa",
+        ["croatian"] = "hr",
+        ["serbian"] = "sr",
+        ["bulgarian"] = "bg"
     };
 
     public static string Code(string language, string label)

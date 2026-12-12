@@ -254,7 +254,8 @@ public sealed class MusicCatalog(SafeHttp http, MusicMetadataStore? disk = null,
             return results.Tracks.FirstOrDefault(t => t.Explicit && SameSong(t, track)) ?? track;
         }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or RegexMatchTimeoutException or TimeoutException
-            or OperationCanceledException && !ct.IsCancellationRequested) { return track; }
+            or OperationCanceledException && !ct.IsCancellationRequested)
+        { return track; }
     }
 
     // A list can hold a clean edit whose explicit twin it does not contain (a search that matched only the
@@ -297,7 +298,8 @@ public sealed class MusicCatalog(SafeHttp http, MusicMetadataStore? disk = null,
                     loaded.Add((release.Id, full.Tracks.Any(t => t.Explicit)));
                 }
                 catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or TimeoutException
-                    or OperationCanceledException && !ct.IsCancellationRequested) { loaded.Clear(); break; }
+                    or OperationCanceledException && !ct.IsCancellationRequested)
+                { loaded.Clear(); break; }
             }
             if (loaded.Any(r => r.Explicit)) clean.UnionWith(loaded.Where(r => !r.Explicit).Select(r => r.Id));
         }
@@ -343,7 +345,8 @@ public sealed class MusicCatalog(SafeHttp http, MusicMetadataStore? disk = null,
         if (!refreshes.Wait(0)) return;
         try { await LoadAsync(key, lifetime, fetch, parse, kind, id); }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or IOException or OperationCanceledException
-            or RegexMatchTimeoutException) { }
+            or RegexMatchTimeoutException)
+        { }
         finally { refreshes.Release(); }
     }
 
