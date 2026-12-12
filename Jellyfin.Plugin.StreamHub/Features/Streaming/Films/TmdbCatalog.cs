@@ -35,11 +35,33 @@ public sealed class TmdbCatalog(SafeHttp http, ILogger<TmdbCatalog>? logger = nu
     // Movie and TV genre ids share one table: the ids that differ never mean two different genres.
     private static readonly IReadOnlyDictionary<int, string> GenreNames = new Dictionary<int, string>
     {
-        [28] = "Action", [12] = "Adventure", [16] = "Animation", [35] = "Comedy", [80] = "Crime", [99] = "Documentary",
-        [18] = "Drama", [10751] = "Family", [14] = "Fantasy", [36] = "History", [27] = "Horror", [10402] = "Music",
-        [9648] = "Mystery", [10749] = "Romance", [878] = "Science Fiction", [10770] = "TV Movie", [53] = "Thriller",
-        [10752] = "War", [37] = "Western", [10759] = "Action & Adventure", [10762] = "Kids", [10763] = "News",
-        [10764] = "Reality", [10765] = "Sci-Fi & Fantasy", [10766] = "Soap", [10767] = "Talk", [10768] = "War & Politics"
+        [28] = "Action",
+        [12] = "Adventure",
+        [16] = "Animation",
+        [35] = "Comedy",
+        [80] = "Crime",
+        [99] = "Documentary",
+        [18] = "Drama",
+        [10751] = "Family",
+        [14] = "Fantasy",
+        [36] = "History",
+        [27] = "Horror",
+        [10402] = "Music",
+        [9648] = "Mystery",
+        [10749] = "Romance",
+        [878] = "Science Fiction",
+        [10770] = "TV Movie",
+        [53] = "Thriller",
+        [10752] = "War",
+        [37] = "Western",
+        [10759] = "Action & Adventure",
+        [10762] = "Kids",
+        [10763] = "News",
+        [10764] = "Reality",
+        [10765] = "Sci-Fi & Fantasy",
+        [10766] = "Soap",
+        [10767] = "Talk",
+        [10768] = "War & Politics"
     };
     private static string Key => StreamingRuntime.Config.TmdbApiKey?.Trim() ?? "";
     private TimeSpan Lifetime => TimeSpan.FromMinutes(Math.Clamp(StreamingRuntime.Config.MetadataCacheMinutes, 1, 1440));
@@ -216,7 +238,8 @@ public sealed class TmdbCatalog(SafeHttp http, ILogger<TmdbCatalog>? logger = nu
             }, ct, budget.Free(DateTime.UtcNow) > 10);
         }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or TaskCanceledException
-            && cache.TryGetValue<T>("stale/" + key, out var stale)) { return stale!; }
+            && cache.TryGetValue<T>("stale/" + key, out var stale))
+        { return stale!; }
     }
     private void Store<T>(string key, T value, TimeSpan lifetime)
     {

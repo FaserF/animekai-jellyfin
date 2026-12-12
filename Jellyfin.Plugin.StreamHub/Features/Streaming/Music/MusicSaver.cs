@@ -353,7 +353,9 @@ public sealed class MusicSaver(SafeHttp http, MusicCatalog catalog, MusicLibrary
 
     private static readonly Dictionary<string, byte[]> Images = new()
     {
-        [".jpg"] = [0xff, 0xd8], [".png"] = [0x89, 0x50, 0x4e, 0x47], [".webp"] = "RIFF"u8.ToArray()
+        [".jpg"] = [0xff, 0xd8],
+        [".png"] = [0x89, 0x50, 0x4e, 0x47],
+        [".webp"] = "RIFF"u8.ToArray()
     };
 
     // The cover a saved album keeps beside its songs, so apps show it without asking the catalog. Only a folder whose
@@ -419,7 +421,7 @@ public sealed class MusicSaver(SafeHttp http, MusicCatalog catalog, MusicLibrary
         // The catalog often drops a long download partway; each attempt carries on from the byte it reached, and
         // only attempts that get nowhere count against the limit.
         long size = 0;
-        for (int busy = 0, broken = 0; ; )
+        for (int busy = 0, broken = 0; ;)
         {
             var wait = lastFetch + Pace - DateTime.UtcNow;
             if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
@@ -475,7 +477,7 @@ public sealed class MusicSaver(SafeHttp http, MusicCatalog catalog, MusicLibrary
         if (from > 0 && new FileInfo(part).LinkTarget is not null) throw new IOException("The partial song was replaced by a link.");
         await using var file = from > 0 ? new FileStream(part, FileMode.Append, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true) : NewFile(part);
         var buffer = new byte[1 << 16];
-        for (var written = from; ; )
+        for (var written = from; ;)
         {
             using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
             idle.CancelAfter(TimeSpan.FromSeconds(60));

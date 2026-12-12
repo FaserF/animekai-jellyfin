@@ -28,14 +28,16 @@ public sealed class MusicLyrics(SafeHttp http, MusicCatalog catalog) : IDisposab
             return release.Tracks.FirstOrDefault(t => t.Id == trackId) is { } track ? await TrackAsync(track, release.Title, ct) : null;
         }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or RegexMatchTimeoutException
-            or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+            or TaskCanceledException && !ct.IsCancellationRequested)
+        { return null; }
     }
 
     public async Task<LyricDto?> TrackAsync(MusicTrack track, string album, CancellationToken ct)
     {
         try { return await GetAsync(track, album, ct); }
         catch (Exception ex) when (ex is ProviderException or HttpRequestException or JsonException or RegexMatchTimeoutException
-            or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+            or TaskCanceledException && !ct.IsCancellationRequested)
+        { return null; }
     }
 
     private async Task<LyricDto?> GetAsync(MusicTrack track, string album, CancellationToken ct)
@@ -96,7 +98,10 @@ public sealed class MusicLyrics(SafeHttp http, MusicCatalog catalog) : IDisposab
             Lyrics = best.Lines,
             Metadata = new LyricMetadata
             {
-                Title = track.Title, Artist = string.Join(", ", track.Artists.Select(a => a.Name)), Album = album, IsSynced = best.Synced,
+                Title = track.Title,
+                Artist = string.Join(", ", track.Artists.Select(a => a.Name)),
+                Album = album,
+                IsSynced = best.Synced,
                 Length = track.DurationMs is > 0 ? TimeSpan.FromMilliseconds(track.DurationMs.Value).Ticks : null
             }
         };

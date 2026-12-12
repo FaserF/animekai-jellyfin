@@ -215,7 +215,7 @@ internal static class MkvDualAudioHelper
             if (proc == null)
             {
                 ValidatedMkvCache[filePath] = (fi.Length, fi.LastWriteTimeUtc.Ticks);
-            return true;
+                return true;
             }
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
