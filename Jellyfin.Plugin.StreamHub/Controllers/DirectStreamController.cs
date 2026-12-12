@@ -73,7 +73,7 @@ public sealed class DirectStreamController(
             for (var hop = 0; hop < 4 && resolved is null; hop++)
             {
                 var (sequelId, currentEpisodes) = await aniList.GetSequelAsync(currentId, cancellationToken).ConfigureAwait(false);
-                var count = currentEpisodes is > 0 ? currentEpisodes.Value : (resolvedAnime.Episodes is > 0 ? resolvedAnime.Episodes.Value : 0);
+                var count = currentEpisodes is > 0 ? currentEpisodes.Value : 0;
                 if (sequelId is not > 0 || count <= 0 || remainingEp <= count)
                 {
                     break;
